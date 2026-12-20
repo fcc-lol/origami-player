@@ -14,11 +14,11 @@ origami-oss.
 ## Develop
 
     npm install
-    npm run build      # bundles src/ into dist/app.js
-    npm start          # http://localhost:5173/
+    npm run build      # builds the site into dist/
+    npm start          # serves dist/ at http://localhost:5173/
 
-`dist/` and `engine/` are committed: the site is served as static files, and
-pushing to `main` deploys it.
+Pushing to `main` deploys: the server runs `npm run build` and serves `dist/`.
+`engine/` holds the compiled engine and is committed.
 
 Keys: R restart, Space pause, M mute, F actual size / fit.
 

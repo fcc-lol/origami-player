@@ -1,11 +1,11 @@
-// A small static server for the player (node server.mjs [port]). Serves this
-// folder, including the sample prototypes under /samples/.
+// A small static server for the built site (node server.mjs [port]). Serves
+// dist/, which `npm run build` produces.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
 const samples = path.join(root, 'samples');
 const port = Number(process.argv[2] || process.env.PORT || 5173);
 const types = {

@@ -1,10 +1,11 @@
 {
-  "name": "origami-web-player",
+  "name": "origami-player",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/main.js --bundle --format=esm --target=es2022 --alias:dflatbuffers=flatbuffers --external:../engine/origami.js --outfile=dist/app.js --sourcemap --log-level=warning",
-    "start": "node server.mjs"
+    "build": "node build.mjs",
+    "start": "node server.mjs",
+    "dev": "node build.mjs && node server.mjs"
   },
   "dependencies": {
     "flatbuffers": "22.10.26"
