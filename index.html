@@ -1,11 +1,51 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Origami Studio Web Player</title>
-  </head>
-  <body>
-    Hello world!
-  </body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Origami Player</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar" id="bar" hidden>
+  <div class="bar-left">
+    <span class="mark" aria-hidden="true"></span>
+    <span class="doc" id="doc-name"></span>
+    <span class="meta" id="doc-meta"></span>
+  </div>
+  <div class="bar-right">
+    <button class="btn" id="restart" title="Restart (R)">Restart</button>
+    <button class="btn" id="pause" title="Pause (Space)">Pause</button>
+    <button class="btn" id="mute" title="Mute (M)">Mute</button>
+    <button class="btn" id="fit" title="Fit to window or actual size (F)">Actual size</button>
+    <button class="btn primary" id="open">Open…</button>
+  </div>
+</header>
+
+<main id="main">
+  <section class="welcome" id="welcome">
+    <div class="drop" id="drop">
+      <span class="mark big" aria-hidden="true"></span>
+      <h1>Play an Origami prototype</h1>
+      <p>Drop an <code>.origami</code> file here. It runs in this tab, on your computer; nothing is uploaded.</p>
+      <button class="btn primary large" id="choose">Choose a file</button>
+      <p class="status" id="status" role="status"></p>
+    </div>
+    <div class="samples" id="samples" hidden>
+      <h2>Or try a sample</h2>
+      <div class="sample-list" id="sample-list"></div>
+    </div>
+  </section>
+
+  <section class="viewer" id="viewer" hidden>
+    <div class="fit" id="fit-box">
+      <div class="screen" id="screen" tabindex="0" aria-label="Prototype"></div>
+    </div>
+  </section>
+  <div class="toast" id="toast" hidden></div>
+  <div class="overlay" id="overlay" hidden><div class="overlay-card">Drop to play</div></div>
+</main>
+<input type="file" id="file" accept=".origami,.zip,application/zip" hidden>
+<script type="module" src="dist/app.js"></script>
+</body>
 </html>

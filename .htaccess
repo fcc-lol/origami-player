@@ -1,0 +1,3 @@
+AddType application/wasm .wasm
+AddType application/octet-stream .origami
+AddOutputFilterByType DEFLATE application/wasm application/javascript text/css text/html application/json
