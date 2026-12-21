@@ -104,6 +104,8 @@ function updateZoomUI() {
   $('zoom-value').textContent = `${pct}%`;
   $('zoom-out').disabled = pct <= ZOOM_MIN;
   $('zoom-in').disabled = pct >= ZOOM_MAX;
+  $('zoom-reset').disabled = pct === 100;
+  $('zoom-fit').disabled = zoomPercent === null;
 }
 
 // Places the screen: scaled down to fit the window (never up past 1:1 unless
@@ -162,6 +164,7 @@ async function open(name, bytes, source = null) {
   bar.hidden = embedded;
   viewer.hidden = false;
   $('pause').textContent = 'Pause';
+  $('pause').setAttribute('aria-pressed', 'false');
   layout();
   p.start();
   screen.focus({ preventScroll: true });
@@ -205,6 +208,24 @@ async function openFile(file) {
   }
 }
 
+function goHome() {
+  if (player) player.unload();
+  current = null;
+  document.title = 'Origami Player';
+  $('doc-name').textContent = '';
+  $('doc-meta').textContent = '';
+  $('pause').textContent = 'Pause';
+  $('pause').setAttribute('aria-pressed', 'false');
+  toast.hidden = true;
+  clearTimeout(toastTimer);
+  viewer.hidden = true;
+  bar.hidden = true;
+  welcome.hidden = false;
+  setStatus('');
+  setAddress(null);
+}
+
+$('home').onclick = goHome;
 $('choose').onclick = () => fileInput.click();
 $('open').onclick = () => fileInput.click();
 fileInput.onchange = () => { openFile(fileInput.files[0]); fileInput.value = ''; };
@@ -226,12 +247,20 @@ $('fit').onclick = () => {
   zoomPercent = zoomPercent === null ? 100 : null;
   layout();
 };
+$('zoom-reset').onclick = () => {
+  zoomPercent = 100;
+  layout();
+};
 $('zoom-out').onclick = () => {
   zoomPercent = stepZoom(effectiveZoomPercent(), -1);
   layout();
 };
 $('zoom-in').onclick = () => {
   zoomPercent = stepZoom(effectiveZoomPercent(), 1);
+  layout();
+};
+$('zoom-fit').onclick = () => {
+  zoomPercent = null;
   layout();
 };
 
