@@ -135,6 +135,16 @@ export class Player {
     this.raf = 0;
   }
 
+  unload() {
+    this.stop();
+    this.renderer.reset();
+    this._stopSounds();
+    this.pointers.clear();
+    this.keys.clear();
+    this.hover = null;
+    this.loaded = false;
+  }
+
   setPaused(paused) {
     this.paused = paused;
     this.renderer.setPaused(paused);

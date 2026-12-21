@@ -115,6 +115,7 @@ async function open(name, bytes) {
   bar.hidden = false;
   viewer.hidden = false;
   $('pause').textContent = 'Pause';
+  $('pause').setAttribute('aria-pressed', 'false');
   layout();
   p.start();
   screen.focus({ preventScroll: true });
@@ -136,6 +137,28 @@ async function openFile(file) {
   }
 }
 
+function goHome() {
+  if (player) player.unload();
+  current = null;
+  document.title = 'Origami Player';
+  $('doc-name').textContent = '';
+  $('doc-meta').textContent = '';
+  $('pause').textContent = 'Pause';
+  $('pause').setAttribute('aria-pressed', 'false');
+  toast.hidden = true;
+  clearTimeout(toastTimer);
+  viewer.hidden = true;
+  bar.hidden = true;
+  welcome.hidden = false;
+  setStatus('');
+  const u = new URL(location.href);
+  if (u.searchParams.has('file')) {
+    u.searchParams.delete('file');
+    history.replaceState(null, '', u);
+  }
+}
+
+$('home').onclick = goHome;
 $('choose').onclick = () => fileInput.click();
 $('open').onclick = () => fileInput.click();
 fileInput.onchange = () => { openFile(fileInput.files[0]); fileInput.value = ''; };
