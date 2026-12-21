@@ -104,6 +104,8 @@ function updateZoomUI() {
   $('zoom-value').textContent = `${pct}%`;
   $('zoom-out').disabled = pct <= ZOOM_MIN;
   $('zoom-in').disabled = pct >= ZOOM_MAX;
+  $('zoom-reset').disabled = pct === 100;
+  $('zoom-fit').disabled = zoomPercent === null;
 }
 
 // Places the screen: scaled down to fit the window (never up past 1:1 unless
@@ -245,12 +247,20 @@ $('fit').onclick = () => {
   zoomPercent = zoomPercent === null ? 100 : null;
   layout();
 };
+$('zoom-reset').onclick = () => {
+  zoomPercent = 100;
+  layout();
+};
 $('zoom-out').onclick = () => {
   zoomPercent = stepZoom(effectiveZoomPercent(), -1);
   layout();
 };
 $('zoom-in').onclick = () => {
   zoomPercent = stepZoom(effectiveZoomPercent(), 1);
+  layout();
+};
+$('zoom-fit').onclick = () => {
+  zoomPercent = null;
   layout();
 };
 

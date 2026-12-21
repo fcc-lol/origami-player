@@ -22,9 +22,13 @@
       <button class="btn" id="fit" title="Toggle actual size / fit (F)">Zoom</button>
       <div class="zoom-popover" id="zoom-popover" role="group" aria-label="Zoom level">
         <div class="zoom-stepper">
+          <button type="button" class="zoom-action" id="zoom-reset" title="Reset zoom to 100%" aria-label="Reset zoom to 100%">Reset</button>
+          <span class="zoom-sep" aria-hidden="true"></span>
           <button type="button" class="zoom-step" id="zoom-out" aria-label="Zoom out">−</button>
           <span class="zoom-value" id="zoom-value" aria-live="polite">100%</span>
           <button type="button" class="zoom-step" id="zoom-in" aria-label="Zoom in">+</button>
+          <span class="zoom-sep" aria-hidden="true"></span>
+          <button type="button" class="zoom-action" id="zoom-fit" title="Fit to window" aria-label="Fit to window">Fit</button>
         </div>
       </div>
     </div>
