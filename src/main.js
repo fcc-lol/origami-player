@@ -15,10 +15,30 @@ const $ = id => document.getElementById(id);
 const bar = $('bar'), welcome = $('welcome'), viewer = $('viewer'), screen = $('screen'), fitBox = $('fit-box');
 const statusEl = $('status'), fileInput = $('file'), toast = $('toast'), overlay = $('overlay');
 
+const ZOOM_MIN = 10;
+const ZOOM_MAX = 400;
+const ZOOM_STEP = 10;
+
+function parseZoom(raw) {
+  if (raw == null || raw === '') return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(n)));
+}
+
+function stepZoom(currentPct, dir) {
+  const snapped = dir > 0
+    ? Math.floor(currentPct / ZOOM_STEP) * ZOOM_STEP + ZOOM_STEP
+    : Math.ceil(currentPct / ZOOM_STEP) * ZOOM_STEP - ZOOM_STEP;
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, snapped));
+}
+
 let player = null;
 let playerPromise = null;
 let screenSize = [375, 667];
-let actualSize = false;
+let zoomPercent = parseZoom(params.get('zoom'));
+let currentScale = 1;
+let shareZoomPercent = 100;
 // What is playing: {name, bytes, source}. source says where others can get it:
 // {file: url}, {id: saved prototype id}, or null for a file from this computer.
 let current = null;
@@ -73,24 +93,40 @@ function showToast(text, href) {
   toastTimer = setTimeout(() => { toast.hidden = true; }, 9000);
 }
 
+const effectiveZoomPercent = () => (
+  zoomPercent !== null ? zoomPercent : Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(currentScale * 100)))
+);
+
+function updateZoomUI() {
+  const pct = effectiveZoomPercent();
+  fitBox.classList.toggle('actual', zoomPercent !== null);
+  $('fit').setAttribute('aria-pressed', zoomPercent !== null);
+  $('zoom-value').textContent = `${pct}%`;
+  $('zoom-out').disabled = pct <= ZOOM_MIN;
+  $('zoom-in').disabled = pct >= ZOOM_MAX;
+}
+
 // Places the screen: scaled down to fit the window (never up past 1:1 unless
-// the window is much larger), or at its actual size with scrolling.
+// zoomed), or at an explicit zoom percentage with scrolling.
 function layout() {
   const [w, h] = screenSize;
   screen.style.width = w + 'px';
   screen.style.height = h + 'px';
   const pad = embedded ? 0 : 28;
   const availW = fitBox.clientWidth, availH = fitBox.clientHeight;
-  let scale = 1;
-  if (!actualSize) scale = Math.min((availW - pad * 2) / w, (availH - pad * 2) / h, 1);
+  let scale = zoomPercent !== null
+    ? zoomPercent / 100
+    : Math.min((availW - pad * 2) / w, (availH - pad * 2) / h, 1);
   scale = Math.max(scale, 0.05);
+  currentScale = scale;
   const x = Math.max(pad, (availW - w * scale) / 2), y = Math.max(pad, (availH - h * scale) / 2);
   screen.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) scale(${scale})`;
   const phone = player && player.device && /phone|watch/.test(player.device.type);
   screen.style.borderRadius = embedded ? '0' : phone ? '14px' : '4px';
   $('doc-meta').textContent = current && player && player.device
-    ? `${player.device.key} · ${Math.round(w)} × ${Math.round(h)}${scale < 0.995 ? ` · ${Math.round(scale * 100)}%` : ''}`
+    ? `${player.device.key} · ${Math.round(w)} × ${Math.round(h)}${Math.abs(scale - 1) > 0.005 ? ` · ${Math.round(scale * 100)}%` : ''}`
     : '';
+  updateZoomUI();
 }
 
 async function open(name, bytes, source = null) {
@@ -187,9 +223,15 @@ $('mute').onclick = () => {
   $('mute').setAttribute('aria-pressed', player.muted);
 };
 $('fit').onclick = () => {
-  actualSize = !actualSize;
-  fitBox.classList.toggle('actual', actualSize);
-  $('fit').textContent = actualSize ? 'Fit window' : 'Actual size';
+  zoomPercent = zoomPercent === null ? 100 : null;
+  layout();
+};
+$('zoom-out').onclick = () => {
+  zoomPercent = stepZoom(effectiveZoomPercent(), -1);
+  layout();
+};
+$('zoom-in').onclick = () => {
+  zoomPercent = stepZoom(effectiveZoomPercent(), 1);
   layout();
 };
 
@@ -335,19 +377,32 @@ if (cloudEnabled && !embedded) {
 
 const shareDialog = $('share');
 
-function shareAddress(source, embed) {
+function shareAddress(source, embed, zoom) {
   const u = new URL(location.pathname, location.origin);
   if (source.id) u.searchParams.set('p', source.id); else u.searchParams.set('file', source.file);
   if (useEmulators) u.searchParams.set('emulator', '1');
-  if (embed) u.searchParams.set('embed', '1');
+  if (embed) {
+    u.searchParams.set('embed', '1');
+    if (zoom != null) u.searchParams.set('zoom', String(zoom));
+  }
   return u.href;
 }
 
-function embedCode(source, name, device) {
+function embedCode(source, name, device, zoom = 100) {
   const esc = t => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-  const w = Math.round(device.width), h = Math.round(device.height);
-  return `<iframe src="${esc(shareAddress(source, true))}" width="${w}" height="${h}" `
+  const scale = zoom / 100;
+  const w = Math.round(device.width * scale), h = Math.round(device.height * scale);
+  return `<iframe src="${esc(shareAddress(source, true, zoom))}" width="${w}" height="${h}" `
     + `title="${esc(name.replace(/\.origami$/i, ''))}" style="border:0" allow="autoplay; fullscreen"></iframe>`;
+}
+
+function updateShareZoomUI() {
+  $('share-zoom-value').textContent = `${shareZoomPercent}%`;
+  $('share-zoom-out').disabled = shareZoomPercent <= ZOOM_MIN;
+  $('share-zoom-in').disabled = shareZoomPercent >= ZOOM_MAX;
+  if (current && current.source) {
+    $('share-embed').value = embedCode(current.source, current.name, current.device, shareZoomPercent);
+  }
 }
 
 async function refreshShare() {
@@ -357,7 +412,7 @@ async function refreshShare() {
   $('share-local').hidden = !!source;
   if (source) {
     $('share-url').value = shareAddress(source, false);
-    $('share-embed').value = embedCode(source, current.name, current.device);
+    updateShareZoomUI();
     return;
   }
   const save = $('share-save');
@@ -376,7 +431,20 @@ async function refreshShare() {
     + 'and gives it a link; anyone with the link can play it.';
 }
 
-$('share-open').onclick = () => { $('share-status').textContent = ''; shareDialog.showModal(); refreshShare(); };
+$('share-open').onclick = () => {
+  $('share-status').textContent = '';
+  shareZoomPercent = effectiveZoomPercent();
+  shareDialog.showModal();
+  refreshShare();
+};
+$('share-zoom-out').onclick = () => {
+  shareZoomPercent = stepZoom(shareZoomPercent, -1);
+  updateShareZoomUI();
+};
+$('share-zoom-in').onclick = () => {
+  shareZoomPercent = stepZoom(shareZoomPercent, 1);
+  updateShareZoomUI();
+};
 $('share-close').onclick = () => shareDialog.close();
 shareDialog.addEventListener('click', ev => { if (ev.target === shareDialog) shareDialog.close(); });
 

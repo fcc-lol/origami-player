@@ -28,6 +28,7 @@ Keys: R restart, Space pause, M mute, F actual size / fit.
   cross-origin requests). The samples use this, so every sample has a link.
 - `?p=<id>` opens a saved prototype (see below).
 - Adding `&embed=1` shows the prototype alone, with no toolbar, for iframes.
+- Adding `&zoom=<percent>` (e.g. `&zoom=75`) sets an explicit zoom percentage.
 
 **Share** in the toolbar gives the link and an iframe embed code, sized to the
 prototype's device, for whatever is playing. A file opened from your computer

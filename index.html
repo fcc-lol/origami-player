@@ -17,7 +17,16 @@
     <button class="btn" id="restart" title="Restart (R)">Restart</button>
     <button class="btn" id="pause" title="Pause (Space)">Pause</button>
     <button class="btn" id="mute" title="Mute (M)">Mute</button>
-    <button class="btn" id="fit" title="Fit to window or actual size (F)">Actual size</button>
+    <div class="zoom-control" id="zoom-control">
+      <button class="btn" id="fit" title="Toggle actual size / fit (F)">Zoom</button>
+      <div class="zoom-popover" id="zoom-popover" role="group" aria-label="Zoom level">
+        <div class="zoom-stepper">
+          <button type="button" class="zoom-step" id="zoom-out" aria-label="Zoom out">−</button>
+          <span class="zoom-value" id="zoom-value" aria-live="polite">100%</span>
+          <button type="button" class="zoom-step" id="zoom-in" aria-label="Zoom in">+</button>
+        </div>
+      </div>
+    </div>
     <button class="btn" id="share-open" title="Link and embed code">Share</button>
     <button class="btn primary" id="open">Open…</button>
   </div>
@@ -71,7 +80,14 @@
       <input id="share-url" readonly>
       <button class="btn" data-copy="share-url">Copy</button>
     </div>
-    <label for="share-embed">Embed code</label>
+    <div class="embed-head">
+      <label for="share-embed">Embed code</label>
+      <div class="zoom-stepper" role="group" aria-label="Embed zoom level">
+        <button type="button" class="zoom-step" id="share-zoom-out" aria-label="Zoom out">−</button>
+        <span class="zoom-value" id="share-zoom-value" aria-live="polite">100%</span>
+        <button type="button" class="zoom-step" id="share-zoom-in" aria-label="Zoom in">+</button>
+      </div>
+    </div>
     <div class="copy-row">
       <textarea id="share-embed" readonly rows="4" spellcheck="false"></textarea>
       <button class="btn" data-copy="share-embed">Copy</button>
