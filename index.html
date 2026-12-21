@@ -9,16 +9,21 @@
 <body>
 <header class="bar" id="bar" hidden>
   <div class="bar-left">
-    <span class="mark" aria-hidden="true"></span>
+    <button type="button" class="brand-btn" id="home-btn" title="Back to prototypes">
+      <span class="mark" aria-hidden="true"></span>
+      <span class="brand-back">Prototypes</span>
+    </button>
+    <span class="bar-sep" aria-hidden="true">/</span>
     <span class="doc" id="doc-name"></span>
     <span class="meta" id="doc-meta"></span>
+    <button type="button" class="save-pill" id="save-pill" hidden></button>
   </div>
   <div class="bar-right">
-    <button class="btn" id="restart" title="Restart (R)">Restart</button>
-    <button class="btn" id="pause" title="Pause (Space)">Pause</button>
-    <button class="btn" id="mute" title="Mute (M)">Mute</button>
+    <button type="button" class="btn" id="restart" title="Restart (R)">Restart</button>
+    <button type="button" class="btn" id="pause" title="Pause (Space)">Pause</button>
+    <button type="button" class="btn" id="mute" title="Mute (M)">Mute</button>
     <div class="zoom-control" id="zoom-control">
-      <button class="btn" id="fit" title="Toggle actual size / fit (F)">Zoom</button>
+      <button type="button" class="btn" id="fit" title="Toggle actual size / fit (F)">Zoom</button>
       <div class="zoom-popover" id="zoom-popover" role="group" aria-label="Zoom level">
         <div class="zoom-stepper">
           <button type="button" class="zoom-step" id="zoom-out" aria-label="Zoom out">−</button>
@@ -27,31 +32,43 @@
         </div>
       </div>
     </div>
-    <button class="btn" id="share-open" title="Link and embed code">Share</button>
-    <button class="btn primary" id="open">Open…</button>
+    <button type="button" class="btn" id="share-open" title="Link and embed code">Share</button>
+    <button type="button" class="btn primary" id="open">Open…</button>
+    <button type="button" class="btn account-pill" id="bar-account" hidden></button>
   </div>
 </header>
 
 <main id="main">
   <section class="welcome" id="welcome">
+    <div class="welcome-top" id="welcome-top" hidden>
+      <div class="welcome-brand">
+        <span class="mark" aria-hidden="true"></span>
+        <span>Origami Player</span>
+      </div>
+      <div class="welcome-auth">
+        <span class="account-user" id="account-user"></span>
+        <button type="button" class="btn" id="sign">Sign in</button>
+      </div>
+    </div>
+
     <div class="drop" id="drop">
       <span class="mark big" aria-hidden="true"></span>
       <h1>Play an Origami prototype</h1>
       <p>Drop an <code>.origami</code> file here. It runs in this tab, on your computer. <span id="privacy">Nothing is uploaded.</span></p>
-      <button class="btn primary large" id="choose">Choose a file</button>
+      <button type="button" class="btn primary large" id="choose">Choose a file</button>
       <p class="status" id="status" role="status"></p>
     </div>
+
     <div class="samples account" id="account" hidden>
       <div class="account-head">
-        <h2>Your prototypes</h2>
-        <span class="account-user" id="account-user"></span>
-        <button class="btn" id="sign">Sign in with Google</button>
+        <h2>Your prototypes <span class="count-badge" id="mine-count" hidden></span></h2>
       </div>
-      <p class="note" id="mine-note">Sign in to save prototypes and get a link for each.</p>
-      <div class="sample-list" id="mine"></div>
+      <p class="note" id="mine-note">Sign in to automatically save prototypes to your account and get shareable links.</p>
+      <div class="proto-grid" id="mine"></div>
     </div>
+
     <div class="samples" id="samples" hidden>
-      <h2>Or try a sample</h2>
+      <h2 id="samples-heading">Or try an example</h2>
       <div class="sample-list" id="sample-list"></div>
     </div>
   </section>
@@ -64,21 +81,75 @@
   <div class="toast" id="toast" hidden></div>
   <div class="overlay" id="overlay" hidden><div class="overlay-card">Drop to play</div></div>
 </main>
-<dialog class="dialog" id="share" aria-labelledby="share-title">
+
+<dialog class="dialog auth-dialog" id="auth-dialog" closedby="any" aria-labelledby="auth-title">
   <div class="dialog-head">
-    <h2 id="share-title">Share</h2>
-    <button class="x" id="share-close" aria-label="Close">✕</button>
+    <h1 id="auth-title" class="dialog-title">Sign in</h1>
+    <button type="button" class="x" id="auth-close" aria-label="Close">✕</button>
+  </div>
+  <p class="auth-sub" id="auth-sub">Sign in to save your Origami prototypes and access them anywhere.</p>
+
+  <div id="auth-google-wrap">
+    <button type="button" class="btn google-btn" id="auth-google">
+      <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true">
+        <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/>
+        <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.71H.96v2.33A9 9 0 0 0 9 18z"/>
+        <path fill="#FBBC05" d="M3.97 10.71a5.41 5.41 0 0 1 0-3.42V4.96H.96a9 9 0 0 0 0 8.08l3.01-2.33z"/>
+        <path fill="#EA4335" d="M9 3.58c1.32 0 2.51.45 3.44 1.35l2.58-2.59C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.96l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/>
+      </svg>
+      <span>Continue with Google</span>
+    </button>
+    <div class="auth-divider" aria-hidden="true"><span>or</span></div>
+  </div>
+
+  <form id="auth-form" method="post" novalidate>
+    <div class="field" id="auth-name-field" hidden>
+      <label for="auth-name">Name <span class="opt">(optional)</span></label>
+      <input id="auth-name" name="name" type="text" autocomplete="name" enterkeyhint="next" disabled>
+    </div>
+
+    <div class="field">
+      <label for="auth-email">Email</label>
+      <input id="auth-email" name="email" type="email" autocomplete="username" spellcheck="false" autocorrect="off" autocapitalize="none" enterkeyhint="next" required autofocus>
+    </div>
+
+    <div class="field" id="auth-password-field">
+      <div class="field-label-row">
+        <label for="auth-password">Password</label>
+        <button type="button" class="link-btn" id="auth-forgot">Forgot password?</button>
+      </div>
+      <div class="password-wrap">
+        <input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="6" enterkeyhint="done" required>
+        <button type="button" class="pw-toggle" id="auth-pw-toggle" aria-pressed="false" aria-label="Show password">Show</button>
+      </div>
+      <span class="field-hint" id="auth-pw-hint" hidden>At least 6 characters.</span>
+    </div>
+
+    <p class="status auth-status" id="auth-status" role="status"></p>
+    <button type="submit" class="btn primary auth-submit" id="auth-submit">Sign in</button>
+  </form>
+
+  <div class="auth-switch" id="auth-switch">
+    <span id="auth-switch-text">Don’t have an account?</span>
+    <button type="button" class="link-btn" id="auth-switch-btn">Create account</button>
+  </div>
+</dialog>
+
+<dialog class="dialog" id="share" closedby="any" aria-labelledby="share-title">
+  <div class="dialog-head">
+    <h1 id="share-title" class="dialog-title">Share</h1>
+    <button type="button" class="x" id="share-close" aria-label="Close">✕</button>
   </div>
   <div id="share-local" hidden>
     <p id="share-local-text"></p>
-    <button class="btn primary" id="share-save">Save and get a link</button>
+    <button type="button" class="btn primary" id="share-save">Save and get a link</button>
     <p class="status" id="share-status" role="status"></p>
   </div>
   <div id="share-links" hidden>
     <label for="share-url">Link</label>
     <div class="copy-row">
       <input id="share-url" readonly>
-      <button class="btn" data-copy="share-url">Copy</button>
+      <button type="button" class="btn" data-copy="share-url">Copy</button>
     </div>
     <div class="embed-head">
       <label for="share-embed">Embed code</label>
@@ -90,11 +161,12 @@
     </div>
     <div class="copy-row">
       <textarea id="share-embed" readonly rows="4" spellcheck="false"></textarea>
-      <button class="btn" data-copy="share-embed">Copy</button>
+      <button type="button" class="btn" data-copy="share-embed">Copy</button>
     </div>
     <p class="note">Anyone with the link can play this prototype.</p>
   </div>
 </dialog>
+
 <input type="file" id="file" accept=".origami,.zip,application/zip" hidden>
 <script type="module" src="app.js"></script>
 </body>

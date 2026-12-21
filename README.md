@@ -36,35 +36,35 @@ has no link until it is saved.
 
 ## Saving prototypes (Firebase)
 
-Saving is off until `src/config.js` holds a Firebase web app's config. With
-it, people can sign in with Google, save the prototype they have open, see
-their saved prototypes on the start page, and delete them. A saved prototype
-gets a link that anyone can open; nothing is uploaded unless someone saves.
+Saving is off in production until `src/config.js` holds a Firebase web app's
+config. With it, people can sign in with Google or Email/Password; any local
+prototype they open or drop is saved automatically to their account in
+Firestore, shown as a preview card on the home page, and given a shareable link
+that anyone can open. Example prototypes are shown when signed out or on a
+signed-in user's empty state.
 
-- The file goes to Cloud Storage at `prototypes/<uid>/<id>.origami` (up to
-  50 MB); Firestore keeps a record at `prototypes/<id>` with the owner, name,
-  size and device. Prototypes are too large for Firestore documents (1 MiB).
-- `cloud/firestore.rules` and `cloud/storage.rules`: anyone with an id can
-  read that prototype; only the owner can list, create or delete theirs.
+- Metadata, device info, layer stats, and a compact WebP preview thumbnail are
+  stored at `prototypes/<id>`, and the `.origami` binary is chunked into
+  850 KiB `Bytes` documents at `prototypes/<id>/chunks/<index>` (up to 20 MB,
+  no Cloud Storage / Blaze plan required).
+- `cloud/firestore.rules`: anyone with an id can read that prototype and its
+  chunks; only the owner can list, create or delete theirs.
 - The Firebase SDK is a separate chunk, loaded only when saving is configured.
 
-To turn it on for a project:
+To turn it on for a production project:
 
-1. In the Firebase console: add a web app, enable Google sign-in, Firestore
-   and Cloud Storage, and add the site's domain under Authentication >
-   Settings > Authorized domains. Cloud Storage may need the Blaze plan.
+1. In the Firebase console: add a web app, enable **Google** and
+   **Email/Password** sign-in, create a **Cloud Firestore** database, and add
+   the site's domain under Authentication > Settings > Authorized domains.
 2. Paste the web app's config into `src/config.js`.
-3. `npx firebase-tools deploy --only firestore:rules,storage --project <id>`
-4. Let the site read files from the bucket:
-   `gsutil cors set cloud/cors.json gs://<bucket>`
+3. `npx -y firebase-tools@latest deploy --only firestore:rules --project <id>`
 
-To try it with no Firebase project, run the emulators (needs Java) and open
-the page with `?emulator`:
+To try it locally with no Firebase project, run the Auth & Firestore emulators
+(needs Java) and start the local server — on `localhost`, emulators are used
+automatically while `production` is `null`:
 
     npm run emulators        # in one terminal
-    npm run dev              # in another, then http://localhost:5173/?emulator
-
-With the emulators, "Sign in with Google" opens a made-up account picker.
+    npm run dev              # in another, then http://localhost:5173/
 
 ## Not supported yet
 

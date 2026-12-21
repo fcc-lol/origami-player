@@ -6,6 +6,7 @@
 import createOrigami from '../engine/origami.js';
 import { Player } from './player.js';
 import { firebaseConfig, useEmulators } from './config.js';
+import { capturePreview, extractPrototypeMeta, formatBytes, formatDeviceLabel } from './preview.js';
 
 const params = new URLSearchParams(location.search);
 const embedded = params.has('embed');
@@ -33,14 +34,27 @@ function stepZoom(currentPct, dir) {
   return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, snapped));
 }
 
+// Progressive enhancement fallback for <dialog closedby="any"> (e.g. Safari).
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  const isOutside = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', e => { pressedOutside = isOutside(e, dialog); });
+    dialog.addEventListener('pointerup', e => { if (pressedOutside && isOutside(e, dialog)) dialog.close(); });
+  }
+}
+
 let player = null;
 let playerPromise = null;
 let screenSize = [375, 667];
 let zoomPercent = parseZoom(params.get('zoom'));
 let currentScale = 1;
 let shareZoomPercent = 100;
-// What is playing: {name, bytes, source}. source says where others can get it:
-// {file: url}, {id: saved prototype id}, or null for a file from this computer.
+// What is playing: {name, bytes, source, device, saving, saveError}.
+// source says where others can get it: {file: url}, {id: saved prototype id}, or null for a local file.
 let current = null;
 
 function getPlayer() {
@@ -84,6 +98,7 @@ function showToast(text, href) {
     toast.appendChild(a);
   }
   const close = document.createElement('button');
+  close.type = 'button';
   close.textContent = '✕';
   close.setAttribute('aria-label', 'Dismiss');
   close.onclick = () => { toast.hidden = true; };
@@ -124,9 +139,22 @@ function layout() {
   const phone = player && player.device && /phone|watch/.test(player.device.type);
   screen.style.borderRadius = embedded ? '0' : phone ? '14px' : '4px';
   $('doc-meta').textContent = current && player && player.device
-    ? `${player.device.key} · ${Math.round(w)} × ${Math.round(h)}${Math.abs(scale - 1) > 0.005 ? ` · ${Math.round(scale * 100)}%` : ''}`
+    ? `${formatDeviceLabel(player.device.key)} · ${Math.round(w)} × ${Math.round(h)}${Math.abs(scale - 1) > 0.005 ? ` · ${Math.round(scale * 100)}%` : ''}`
     : '';
   updateZoomUI();
+}
+
+function goHome() {
+  if (player) player.stop();
+  current = null;
+  setAddress(null);
+  document.title = 'Origami Player';
+  toast.hidden = true;
+  bar.hidden = true;
+  viewer.hidden = true;
+  welcome.hidden = false;
+  setStatus('');
+  if (cloudEnabled) refreshMine();
 }
 
 async function open(name, bytes, source = null) {
@@ -151,7 +179,8 @@ async function open(name, bytes, source = null) {
     }
     return;
   }
-  current = { name, bytes, source, device: result.device };
+  const entry = { name, bytes, source, device: result.device, saving: false, saveError: null };
+  current = entry;
   setAddress(source);
   screenSize = [result.device.width, result.device.height];
   document.title = `${name.replace(/\.origami$/i, '')} · Origami Player`;
@@ -162,15 +191,27 @@ async function open(name, bytes, source = null) {
   bar.hidden = embedded;
   viewer.hidden = false;
   $('pause').textContent = 'Pause';
+  $('pause').setAttribute('aria-pressed', 'false');
   layout();
   p.start();
   screen.focus({ preventScroll: true });
+  updateSaveBar();
+
   // Say once what this player cannot draw in this prototype.
   setTimeout(() => {
-    if (current && current.name === name && p.renderer.unsupported.size) {
+    if (current === entry && p.renderer.unsupported.size) {
       showToast(`Not drawn in this player: ${[...p.renderer.unsupported].join(', ')}.`);
     }
   }, 600);
+
+  // Auto-save any local file opened/dropped while signed in.
+  if (cloudEnabled && !embedded && !entry.source) {
+    getCloud().then(cloud => {
+      if (cloud && cloud.user && current === entry && !entry.source) {
+        saveEntryToCloud(entry);
+      }
+    }).catch(() => {});
+  }
 }
 
 // Keeps the address in step with what is playing, so it can be copied or reloaded.
@@ -205,6 +246,7 @@ async function openFile(file) {
   }
 }
 
+$('home-btn').onclick = () => goHome();
 $('choose').onclick = () => fileInput.click();
 $('open').onclick = () => fileInput.click();
 fileInput.onchange = () => { openFile(fileInput.files[0]); fileInput.value = ''; };
@@ -235,9 +277,11 @@ $('zoom-in').onclick = () => {
   layout();
 };
 
-// Shortcuts, when the prototype itself is not taking keys.
+// Shortcuts, when the prototype itself or a dialog/input is not taking keys.
 window.addEventListener('keydown', ev => {
   if (!current || ev.metaKey || ev.ctrlKey || ev.altKey || document.activeElement === screen) return;
+  const tag = document.activeElement && document.activeElement.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || document.querySelector('dialog[open]')) return;
   if (ev.key === 'r') $('restart').click();
   else if (ev.key === ' ') { ev.preventDefault(); $('pause').click(); }
   else if (ev.key === 'm') $('mute').click();
@@ -260,24 +304,48 @@ window.addEventListener('drop', ev => {
 
 new ResizeObserver(layout).observe(fitBox);
 
-// Samples, when the server offers them (the dev server lists origami-oss's).
+// ---- example prototypes (shown when signed out, or on signed-in empty state) ----
+
+let samplesLoaded = false;
+let signedInUser = null;
+let mineCount = 0;
+let mineLoading = false;
+
+function updateSamplesVisibility() {
+  const samplesEl = $('samples');
+  if (!samplesLoaded || embedded) {
+    samplesEl.hidden = true;
+    return;
+  }
+  if (cloudEnabled && signedInUser) {
+    // Only show example prototypes on the signed-in empty state (0 saved prototypes).
+    samplesEl.hidden = mineLoading || mineCount > 0;
+    $('samples-heading').textContent = 'Or try an example prototype';
+  } else {
+    samplesEl.hidden = false;
+    $('samples-heading').textContent = 'Or try an example';
+  }
+}
+
 fetch('samples/index.json').then(r => (r.ok ? r.json() : null)).then(list => {
   if (!Array.isArray(list) || !list.length) return;
   const box = $('sample-list');
   for (const file of list) {
     const [group, ...rest] = file.replace(/\.origami$/i, '').split('_');
     const b = document.createElement('button');
+    b.type = 'button';
     b.className = 'sample';
     b.innerHTML = '<span></span><small></small>';
     b.firstChild.textContent = rest.join(' ') || group;
-    b.lastChild.textContent = rest.length ? group : 'Sample';
+    b.lastChild.textContent = rest.length ? group : 'Example';
     b.onclick = () => openUrl('samples/' + file);
     box.appendChild(b);
   }
-  $('samples').hidden = false;
+  samplesLoaded = true;
+  updateSamplesVisibility();
 }).catch(() => {});
 
-// ---- saved prototypes (Firebase; off unless config.js has a project) ----
+// ---- Firebase Auth & Firestore saved prototypes ----
 
 const cloudEnabled = !!firebaseConfig;
 let cloudPromise = null;
@@ -289,6 +357,115 @@ function getCloud() {
   return cloudPromise;
 }
 const message = err => (err && err.message ? err.message : String(err));
+
+function waitFrames(count = 2) {
+  return new Promise(resolve => {
+    let n = count;
+    const step = () => {
+      if (--n <= 0) resolve();
+      else requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+function updateSaveBar(progressText = '') {
+  const pill = $('save-pill');
+  if (!cloudEnabled || embedded || !current) {
+    pill.hidden = true;
+    return;
+  }
+  pill.classList.remove('saved', 'error');
+  if (current.source && current.source.id) {
+    pill.hidden = false;
+    pill.disabled = true;
+    pill.textContent = 'Saved';
+    pill.classList.add('saved');
+    pill.title = 'Saved to your account';
+  } else if (current.source && current.source.file) {
+    pill.hidden = true;
+  } else if (current.saving) {
+    pill.hidden = false;
+    pill.disabled = true;
+    pill.textContent = progressText || 'Saving…';
+    pill.title = 'Saving prototype to Firestore';
+  } else if (current.saveError) {
+    pill.hidden = false;
+    pill.disabled = false;
+    pill.textContent = 'Save failed · Retry';
+    pill.classList.add('error');
+    pill.title = current.saveError;
+  } else if (signedInUser) {
+    pill.hidden = false;
+    pill.disabled = false;
+    pill.textContent = 'Save';
+    pill.title = 'Save prototype to your account';
+  } else {
+    pill.hidden = false;
+    pill.disabled = false;
+    pill.textContent = 'Sign in to save';
+    pill.title = 'Sign in to save this prototype to your account';
+  }
+}
+
+async function saveEntryToCloud(entry, { onStatus } = {}) {
+  if (!entry || entry.source || entry.saving) return null;
+  const cloud = await getCloud();
+  if (!cloud || !cloud.user) return null;
+
+  entry.saving = true;
+  entry.saveError = null;
+  if (current === entry) updateSaveBar('Preparing…');
+  if (onStatus) onStatus('Saving…');
+
+  try {
+    // Let the renderer draw initial frames so thumbnail & layer stats are populated.
+    if (current === entry && player) {
+      await waitFrames(3);
+    }
+    const meta = current === entry && player ? extractPrototypeMeta(player) : { device: entry.device, stats: null };
+    const preview = current === entry && player ? await capturePreview(player) : null;
+
+    const id = await cloud.save({
+      name: entry.name,
+      bytes: entry.bytes,
+      device: meta.device || entry.device,
+      preview,
+      stats: meta.stats,
+      onProgress: f => {
+        const text = `Saving… ${Math.round(f * 100)}%`;
+        if (current === entry) updateSaveBar(text);
+        if (onStatus) onStatus(text);
+      },
+    });
+    entry.source = { id };
+    entry.saving = false;
+    entry.saveError = null;
+    if (current === entry) {
+      setAddress(entry.source);
+      updateSaveBar();
+      refreshShare();
+    }
+    refreshMine();
+    return id;
+  } catch (err) {
+    entry.saving = false;
+    const msg = cloud.formatError(err);
+    entry.saveError = msg;
+    if (current === entry) updateSaveBar();
+    showToast(`Could not save prototype: ${msg}`);
+    throw err;
+  }
+}
+
+$('save-pill').onclick = () => {
+  if (!current || current.source || current.saving) return;
+  if (!signedInUser) {
+    openAuthDialog('signin');
+    return;
+  }
+  saveEntryToCloud(current).catch(() => {});
+};
 
 async function openSaved(id) {
   setStatus('Loading…');
@@ -303,74 +480,399 @@ async function openSaved(id) {
   }
 }
 
+function formatSavedDate(ts) {
+  if (!ts || !ts.toDate) return 'Saved just now';
+  const d = ts.toDate();
+  const now = new Date();
+  const diffMs = now.getTime() - d.getTime();
+  if (diffMs < 60 * 1000) return 'Saved just now';
+  if (d.toDateString() === now.toDateString()) {
+    return `Today, ${d.toLocaleTimeString(undefined, { timeStyle: 'short' })}`;
+  }
+  return d.toLocaleDateString(undefined, { dateStyle: 'medium' });
+}
+
+function renderPrototypeCard(item, cloud) {
+  const card = document.createElement('article');
+  card.className = 'proto-card';
+
+  const openBtn = document.createElement('button');
+  openBtn.type = 'button';
+  openBtn.className = 'proto-open';
+  openBtn.onclick = () => openSaved(item.id);
+
+  // Preview thumbnail stage
+  const deviceType = (item.device && item.device.type) || 'phone';
+  const thumb = document.createElement('div');
+  thumb.className = `proto-thumb ${deviceType}`;
+  if (item.preview) {
+    const img = document.createElement('img');
+    img.src = item.preview;
+    img.alt = '';
+    img.loading = 'lazy';
+    thumb.appendChild(img);
+  } else {
+    const fb = document.createElement('div');
+    fb.className = 'proto-thumb-fallback';
+    const mark = document.createElement('span');
+    mark.className = 'mark';
+    fb.appendChild(mark);
+    thumb.appendChild(fb);
+  }
+
+  // Card body with rich Origami prototype metadata
+  const body = document.createElement('div');
+  body.className = 'proto-body';
+
+  const title = document.createElement('div');
+  title.className = 'proto-title';
+  const displayName = String(item.name || 'Untitled').replace(/\.origami$/i, '');
+  title.textContent = displayName;
+
+  const deviceLine = document.createElement('div');
+  deviceLine.className = 'proto-device';
+  if (item.device && item.device.width && item.device.height) {
+    const label = item.device.label || formatDeviceLabel(item.device.key);
+    const orient = item.device.width > item.device.height && (deviceType === 'phone' || deviceType === 'tablet')
+      ? ' · Landscape' : '';
+    deviceLine.textContent = `${label} · ${Math.round(item.device.width)} × ${Math.round(item.device.height)}${orient}`;
+  } else {
+    deviceLine.textContent = 'Origami prototype';
+  }
+
+  const pills = document.createElement('div');
+  pills.className = 'proto-pills';
+  const addPill = (text, accent = false) => {
+    const p = document.createElement('span');
+    p.className = accent ? 'proto-pill accent' : 'proto-pill';
+    p.textContent = text;
+    pills.appendChild(p);
+  };
+  if (item.stats && typeof item.stats.layers === 'number') {
+    addPill(`${item.stats.layers} ${item.stats.layers === 1 ? 'layer' : 'layers'}`);
+  }
+  if (item.size) addPill(formatBytes(item.size));
+  if (item.stats && item.stats.hasVideo) addPill('Video', true);
+  if (item.stats && item.stats.hasAudio) addPill('Audio', true);
+
+  const dateEl = document.createElement('div');
+  dateEl.className = 'proto-date';
+  dateEl.textContent = formatSavedDate(item.createdAt);
+
+  body.append(title, deviceLine, pills, dateEl);
+  openBtn.append(thumb, body);
+
+  // Quick card actions: Copy link + two-step Delete
+  const actions = document.createElement('div');
+  actions.className = 'proto-actions';
+
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'card-action';
+  copyBtn.textContent = 'Link';
+  copyBtn.title = 'Copy share link';
+  copyBtn.setAttribute('aria-label', `Copy share link for ${displayName}`);
+  copyBtn.onclick = async ev => {
+    ev.stopPropagation();
+    const url = shareAddress({ id: item.id }, false);
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      showToast('Share link:', url);
+      return;
+    }
+    copyBtn.textContent = 'Copied';
+    copyBtn.classList.add('copied');
+    setTimeout(() => {
+      copyBtn.textContent = 'Link';
+      copyBtn.classList.remove('copied');
+    }, 1500);
+  };
+
+  const removeBtn = document.createElement('button');
+  removeBtn.type = 'button';
+  removeBtn.className = 'card-action';
+  removeBtn.textContent = '✕';
+  removeBtn.title = 'Delete prototype';
+  removeBtn.setAttribute('aria-label', `Delete ${displayName}`);
+  removeBtn.onclick = async ev => {
+    ev.stopPropagation();
+    if (!removeBtn.dataset.armed) {
+      removeBtn.dataset.armed = '1';
+      removeBtn.textContent = 'Delete?';
+      removeBtn.classList.add('armed');
+      setTimeout(() => {
+        delete removeBtn.dataset.armed;
+        removeBtn.textContent = '✕';
+        removeBtn.classList.remove('armed');
+      }, 4000);
+      return;
+    }
+    removeBtn.disabled = true;
+    try {
+      await cloud.remove(item.id);
+      if (current && current.source && current.source.id === item.id) {
+        current.source = null;
+        setAddress(null);
+        updateSaveBar();
+      }
+    } catch (err) {
+      showToast(`Could not delete: ${cloud.formatError(err)}`);
+    }
+    refreshMine();
+  };
+
+  actions.append(copyBtn, removeBtn);
+  card.append(openBtn, actions);
+  return card;
+}
+
+function updateAccountChrome(user) {
+  const label = user ? (user.displayName || user.email || 'Signed in') : '';
+  $('sign').textContent = user ? 'Sign out' : 'Sign in';
+  $('account-user').textContent = label;
+  $('privacy').textContent = user
+    ? 'Files you open are saved automatically to your account.'
+    : 'Sign in to automatically save prototypes to your account.';
+
+  const barAccount = $('bar-account');
+  if (cloudEnabled && !embedded) {
+    barAccount.hidden = false;
+    barAccount.textContent = user ? label : 'Sign in';
+    barAccount.title = user ? `Signed in as ${user.email || label} — click to sign out` : 'Sign in or create an account';
+  }
+}
+
 async function refreshMine() {
   const cloud = await getCloud();
+  if (!cloud) return;
   const user = cloud.user;
+  signedInUser = user;
+  updateAccountChrome(user);
+  updateSaveBar();
+
   const box = $('mine');
-  $('sign').textContent = user ? 'Sign out' : 'Sign in with Google';
-  $('account-user').textContent = user ? (user.displayName || user.email || '') : '';
+  const countBadge = $('mine-count');
   box.textContent = '';
-  if (!user) { $('mine-note').textContent = 'Sign in to save prototypes and get a link for each.'; return; }
+
+  if (!user) {
+    mineCount = 0;
+    mineLoading = false;
+    countBadge.hidden = true;
+    $('account').hidden = true;
+    updateSamplesVisibility();
+    return;
+  }
+
+  $('account').hidden = false;
+  mineLoading = true;
+  $('mine-note').textContent = 'Loading your prototypes…';
+  updateSamplesVisibility();
+
   let list;
   try {
     list = await cloud.list();
   } catch (err) {
     console.error(err);
-    $('mine-note').textContent = 'Could not load your prototypes.';
+    mineLoading = false;
+    mineCount = 0;
+    countBadge.hidden = true;
+    $('mine-note').textContent = `Could not load your prototypes. ${cloud.formatError(err)}`;
+    updateSamplesVisibility();
     return;
   }
   if (cloud.user !== user) return;
-  $('mine-note').textContent = list.length ? '' : 'Nothing saved yet. Open a prototype, then choose Share to save it.';
+
+  mineLoading = false;
+  mineCount = list.length;
+  countBadge.hidden = list.length === 0;
+  countBadge.textContent = String(list.length);
+  $('mine-note').textContent = list.length
+    ? ''
+    : 'No saved prototypes yet. Drop or choose an .origami file above — it will save automatically to your account.';
   box.textContent = '';
+
   for (const item of list) {
-    const tile = document.createElement('div');
-    tile.className = 'sample mine';
-    const openBtn = document.createElement('button');
-    openBtn.className = 'mine-open';
-    openBtn.innerHTML = '<span></span><small></small>';
-    openBtn.firstChild.textContent = item.name.replace(/\.origami$/i, '');
-    openBtn.lastChild.textContent = item.createdAt && item.createdAt.toDate
-      ? item.createdAt.toDate().toLocaleDateString(undefined, { dateStyle: 'medium' }) : 'Saved';
-    openBtn.onclick = () => openSaved(item.id);
-    const remove = document.createElement('button');
-    remove.className = 'remove';
-    remove.textContent = '✕';
-    remove.title = 'Delete';
-    remove.setAttribute('aria-label', `Delete ${item.name}`);
-    remove.onclick = async () => {
-      // Two clicks: the first arms the button, the second deletes.
-      if (!remove.dataset.armed) {
-        remove.dataset.armed = '1';
-        remove.textContent = 'Delete?';
-        remove.classList.add('armed');
-        setTimeout(() => { delete remove.dataset.armed; remove.textContent = '✕'; remove.classList.remove('armed'); }, 4000);
-        return;
-      }
-      try {
-        await cloud.remove(item.id);
-        if (current && current.source && current.source.id === item.id) { current.source = null; setAddress(null); }
-      } catch (err) {
-        showToast(`Could not delete: ${message(err)}`);
-      }
-      refreshMine();
-    };
-    tile.append(openBtn, remove);
-    box.appendChild(tile);
+    box.appendChild(renderPrototypeCard(item, cloud));
+  }
+  updateSamplesVisibility();
+}
+
+// ---- Auth modal dialog (Google + Email/Password + Password Reset) ----
+
+const authDialog = $('auth-dialog');
+const authForm = $('auth-form');
+const authNameField = $('auth-name-field');
+const authNameInput = $('auth-name');
+const authEmailInput = $('auth-email');
+const authPasswordField = $('auth-password-field');
+const authPasswordInput = $('auth-password');
+const authPwToggle = $('auth-pw-toggle');
+const authPwHint = $('auth-pw-hint');
+const authForgot = $('auth-forgot');
+const authStatus = $('auth-status');
+const authSubmit = $('auth-submit');
+const authGoogleWrap = $('auth-google-wrap');
+const authGoogleBtn = $('auth-google');
+const authSwitchText = $('auth-switch-text');
+const authSwitchBtn = $('auth-switch-btn');
+
+let authMode = 'signin'; // 'signin' | 'signup' | 'reset'
+
+function setAuthStatus(text = '', kind = '') {
+  authStatus.textContent = text;
+  authStatus.classList.toggle('error', kind === 'error');
+  authStatus.classList.toggle('ok', kind === 'ok');
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  setAuthStatus('');
+  const isSignUp = mode === 'signup';
+  const isReset = mode === 'reset';
+
+  $('auth-title').textContent = isReset ? 'Reset password' : isSignUp ? 'Create account' : 'Sign in';
+  $('auth-sub').textContent = isReset
+    ? 'Enter your email and we’ll send you a link to reset your password.'
+    : isSignUp
+      ? 'Create an account to save your Origami prototypes and share links.'
+      : 'Sign in to save your Origami prototypes and access them anywhere.';
+
+  authGoogleWrap.hidden = isReset;
+  authNameField.hidden = !isSignUp;
+  authNameInput.disabled = !isSignUp;
+
+  authPasswordField.hidden = isReset;
+  authPasswordInput.disabled = isReset;
+  authPasswordInput.required = !isReset;
+  authPasswordInput.autocomplete = isSignUp ? 'new-password' : 'current-password';
+  authPwHint.hidden = !isSignUp;
+  authForgot.hidden = isSignUp || isReset;
+
+  authEmailInput.enterKeyHint = isReset ? 'done' : 'next';
+  authSubmit.textContent = isReset ? 'Send reset link' : isSignUp ? 'Create account' : 'Sign in';
+
+  if (isReset) {
+    authSwitchText.textContent = 'Remembered your password?';
+    authSwitchBtn.textContent = 'Back to sign in';
+  } else if (isSignUp) {
+    authSwitchText.textContent = 'Already have an account?';
+    authSwitchBtn.textContent = 'Sign in';
+  } else {
+    authSwitchText.textContent = 'Don’t have an account?';
+    authSwitchBtn.textContent = 'Create account';
   }
 }
 
-if (cloudEnabled && !embedded) {
-  $('privacy').textContent = 'Nothing is uploaded unless you save it.';
-  $('account').hidden = false;
-  $('sign').onclick = async () => {
-    try {
+function openAuthDialog(mode = 'signin') {
+  setAuthMode(mode);
+  authPasswordInput.value = '';
+  authPasswordInput.type = 'password';
+  authPwToggle.setAttribute('aria-pressed', 'false');
+  authPwToggle.setAttribute('aria-label', 'Show password');
+  authPwToggle.textContent = 'Show';
+  if (!authDialog.open) authDialog.showModal();
+  (mode === 'signup' ? authNameInput : authEmailInput).focus();
+}
+
+$('auth-close').onclick = () => authDialog.close();
+authForgot.onclick = () => { setAuthMode('reset'); authEmailInput.focus(); };
+authSwitchBtn.onclick = () => {
+  setAuthMode(authMode === 'signin' ? 'signup' : 'signin');
+  (authMode === 'signup' ? authNameInput : authEmailInput).focus();
+};
+
+authPwToggle.onclick = () => {
+  const show = authPasswordInput.type === 'password';
+  authPasswordInput.type = show ? 'text' : 'password';
+  authPwToggle.setAttribute('aria-pressed', String(show));
+  authPwToggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+  authPwToggle.textContent = show ? 'Hide' : 'Show';
+  authPasswordInput.focus();
+};
+
+authGoogleBtn.onclick = async () => {
+  setAuthStatus('');
+  authGoogleBtn.disabled = true;
+  authSubmit.disabled = true;
+  try {
+    const cloud = await getCloud();
+    await cloud.signInWithGoogle();
+    authDialog.close();
+  } catch (err) {
+    if (!/popup-closed|cancelled-popup/.test(err && err.code)) {
       const cloud = await getCloud();
-      if (cloud.user) await cloud.signOut(); else await cloud.signIn();
-    } catch (err) {
-      if (!/popup-closed|cancelled-popup/.test(err && err.code)) showToast(`Could not sign in: ${message(err)}`);
+      setAuthStatus(cloud ? cloud.formatError(err) : message(err), 'error');
+    }
+  } finally {
+    authGoogleBtn.disabled = false;
+    authSubmit.disabled = false;
+  }
+};
+
+authForm.addEventListener('submit', async ev => {
+  ev.preventDefault();
+  setAuthStatus('');
+  if (!authForm.reportValidity()) return;
+
+  const email = authEmailInput.value.trim();
+  const password = authPasswordInput.value;
+  const name = authNameInput.value.trim();
+
+  authSubmit.disabled = true;
+  authGoogleBtn.disabled = true;
+  try {
+    const cloud = await getCloud();
+    if (authMode === 'reset') {
+      await cloud.resetPassword(email);
+      setAuthStatus('Password reset email sent. Check your inbox.', 'ok');
+    } else if (authMode === 'signup') {
+      await cloud.signUpWithEmail(email, password, name);
+      updateAccountChrome(cloud.user);
+      authDialog.close();
+    } else {
+      await cloud.signInWithEmail(email, password);
+      authDialog.close();
+    }
+  } catch (err) {
+    const cloud = await getCloud();
+    setAuthStatus(cloud ? cloud.formatError(err) : message(err), 'error');
+  } finally {
+    authSubmit.disabled = false;
+    authGoogleBtn.disabled = false;
+  }
+});
+
+if (cloudEnabled && !embedded) {
+  $('welcome-top').hidden = false;
+  $('sign').onclick = async () => {
+    const cloud = await getCloud();
+    if (cloud && cloud.user) {
+      await cloud.signOut();
+    } else {
+      openAuthDialog('signin');
     }
   };
-  getCloud().then(cloud => cloud.onUser(() => { refreshMine(); refreshShare(); })).catch(err => console.error(err));
+  $('bar-account').onclick = async () => {
+    const cloud = await getCloud();
+    if (cloud && cloud.user) {
+      await cloud.signOut();
+      showToast('Signed out.');
+    } else {
+      openAuthDialog('signin');
+    }
+  };
+
+  getCloud().then(cloud => cloud.onUser(user => {
+    const wasSignedOut = !signedInUser;
+    signedInUser = user;
+    refreshMine();
+    refreshShare();
+    // If the user just signed in while viewing an unsaved local file, auto-save it.
+    if (wasSignedOut && user && current && !current.source && !current.saving) {
+      saveEntryToCloud(current).catch(() => {});
+    }
+  })).catch(err => console.error(err));
 }
 
 // ---- share: a link and an iframe embed code ----
@@ -425,8 +927,12 @@ async function refreshShare() {
   }
   const cloud = await getCloud();
   save.hidden = false;
-  save.disabled = false;
-  save.textContent = cloud.user ? 'Save and get a link' : 'Sign in with Google to save';
+  save.disabled = !!current.saving;
+  save.textContent = current.saving
+    ? 'Saving…'
+    : cloud.user
+      ? 'Save and get a link'
+      : 'Sign in to save';
   $('share-local-text').textContent = 'This file is only on your computer. Saving uploads it to your account '
     + 'and gives it a link; anyone with the link can play it.';
 }
@@ -446,7 +952,6 @@ $('share-zoom-in').onclick = () => {
   updateShareZoomUI();
 };
 $('share-close').onclick = () => shareDialog.close();
-shareDialog.addEventListener('click', ev => { if (ev.target === shareDialog) shareDialog.close(); });
 
 $('share-save').onclick = async () => {
   const status = $('share-status'), save = $('share-save');
@@ -454,20 +959,20 @@ $('share-save').onclick = async () => {
   status.classList.remove('error');
   try {
     const cloud = await getCloud();
-    if (!cloud.user) { await cloud.signIn(); return; }
+    if (!cloud.user) {
+      shareDialog.close();
+      openAuthDialog('signin');
+      return;
+    }
     save.disabled = true;
-    status.textContent = 'Saving…';
-    const id = await cloud.save(saving.name, saving.bytes, saving.device, f => {
-      status.textContent = `Saving… ${Math.round(f * 100)}%`;
+    await saveEntryToCloud(saving, {
+      onStatus: text => { status.textContent = text; },
     });
-    saving.source = { id };
-    if (current === saving) setAddress(saving.source);
     status.textContent = '';
-    refreshMine();
   } catch (err) {
-    if (/popup-closed|cancelled-popup/.test(err && err.code)) return;
     console.error(err);
-    status.textContent = `Could not save: ${message(err)}`;
+    const cloud = await getCloud();
+    status.textContent = `Could not save: ${cloud ? cloud.formatError(err) : message(err)}`;
     status.classList.add('error');
   } finally {
     save.disabled = false;
@@ -495,4 +1000,4 @@ else if (params.get('file')) openUrl(params.get('file'));
 
 // Warm the engine up so the first file opens quickly.
 getPlayer().catch(err => setStatus(`The player could not start: ${err && err.message ? err.message : err}`, true));
-window.__origami = { get player() { return player; }, getCloud };
+window.__origami = { get player() { return player; }, getCloud, goHome, openFile, openAuthDialog };
