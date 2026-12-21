@@ -18,7 +18,17 @@
     <button class="btn" id="restart" title="Restart (R)">Restart</button>
     <button class="btn" id="pause" title="Pause (Space)">Pause</button>
     <button class="btn" id="mute" title="Mute (M)">Mute</button>
-    <button class="btn" id="fit" title="Fit to window or actual size (F)">Actual size</button>
+    <div class="zoom-control" id="zoom-control">
+      <button class="btn" id="fit" title="Toggle actual size / fit (F)">Zoom</button>
+      <div class="zoom-popover" id="zoom-popover" role="group" aria-label="Zoom level">
+        <div class="zoom-stepper">
+          <button type="button" class="zoom-step" id="zoom-out" aria-label="Zoom out">−</button>
+          <span class="zoom-value" id="zoom-value" aria-live="polite">100%</span>
+          <button type="button" class="zoom-step" id="zoom-in" aria-label="Zoom in">+</button>
+        </div>
+      </div>
+    </div>
+    <button class="btn" id="share-open" title="Link and embed code">Share</button>
     <button class="btn primary" id="open">Open…</button>
   </div>
 </header>
@@ -28,9 +38,18 @@
     <div class="drop" id="drop">
       <span class="mark big" aria-hidden="true"></span>
       <h1>Play an Origami prototype</h1>
-      <p>Drop an <code>.origami</code> file here. It runs in this tab, on your computer; nothing is uploaded.</p>
+      <p>Drop an <code>.origami</code> file here. It runs in this tab, on your computer. <span id="privacy">Nothing is uploaded.</span></p>
       <button class="btn primary large" id="choose">Choose a file</button>
       <p class="status" id="status" role="status"></p>
+    </div>
+    <div class="samples account" id="account" hidden>
+      <div class="account-head">
+        <h2>Your prototypes</h2>
+        <span class="account-user" id="account-user"></span>
+        <button class="btn" id="sign">Sign in with Google</button>
+      </div>
+      <p class="note" id="mine-note">Sign in to save prototypes and get a link for each.</p>
+      <div class="sample-list" id="mine"></div>
     </div>
     <div class="samples" id="samples" hidden>
       <h2>Or try a sample</h2>
@@ -46,6 +65,37 @@
   <div class="toast" id="toast" hidden></div>
   <div class="overlay" id="overlay" hidden><div class="overlay-card">Drop to play</div></div>
 </main>
+<dialog class="dialog" id="share" aria-labelledby="share-title">
+  <div class="dialog-head">
+    <h2 id="share-title">Share</h2>
+    <button class="x" id="share-close" aria-label="Close">✕</button>
+  </div>
+  <div id="share-local" hidden>
+    <p id="share-local-text"></p>
+    <button class="btn primary" id="share-save">Save and get a link</button>
+    <p class="status" id="share-status" role="status"></p>
+  </div>
+  <div id="share-links" hidden>
+    <label for="share-url">Link</label>
+    <div class="copy-row">
+      <input id="share-url" readonly>
+      <button class="btn" data-copy="share-url">Copy</button>
+    </div>
+    <div class="embed-head">
+      <label for="share-embed">Embed code</label>
+      <div class="zoom-stepper" role="group" aria-label="Embed zoom level">
+        <button type="button" class="zoom-step" id="share-zoom-out" aria-label="Zoom out">−</button>
+        <span class="zoom-value" id="share-zoom-value" aria-live="polite">100%</span>
+        <button type="button" class="zoom-step" id="share-zoom-in" aria-label="Zoom in">+</button>
+      </div>
+    </div>
+    <div class="copy-row">
+      <textarea id="share-embed" readonly rows="4" spellcheck="false"></textarea>
+      <button class="btn" data-copy="share-embed">Copy</button>
+    </div>
+    <p class="note">Anyone with the link can play this prototype.</p>
+  </div>
+</dialog>
 <input type="file" id="file" accept=".origami,.zip,application/zip" hidden>
 <script type="module" src="app.js"></script>
 </body>

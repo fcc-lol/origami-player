@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // One record per saved prototype. Anyone who has a prototype's id (its
+    // link) can read it; only its owner can list, create or delete it.
+    match /prototypes/{id} {
+      allow get: if true;
+      allow list: if request.auth != null && resource.data.owner == request.auth.uid;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['owner', 'name', 'size', 'path', 'device', 'createdAt'])
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 200
+        && request.resource.data.size is int && request.resource.data.size <= 50 * 1024 * 1024
+        && request.resource.data.path == 'prototypes/' + request.auth.uid + '/' + id + '.origami'
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+    }
+  }
+}

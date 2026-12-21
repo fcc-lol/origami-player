@@ -1,0 +1,14 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // The prototype files, under their owner's id. Reading one needs its exact
+    // path, which is only in its Firestore record; listing is not allowed.
+    match /prototypes/{uid}/{file} {
+      allow get: if true;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.size <= 50 * 1024 * 1024
+        && file.matches('[A-Za-z0-9]+\\.origami');
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
