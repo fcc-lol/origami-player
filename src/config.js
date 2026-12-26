@@ -2,9 +2,7 @@
 // values are not secrets: access is enforced by the rules in cloud/firestore.rules.
 const production = {
   apiKey: 'AIzaSyDHEA1p_xAP5UThcgbbOGV1gGXdVf9tEec',
-  authDomain: 'origami-player.firebaseapp.com',
   projectId: 'origami-player',
-  appId: '1:900926629939:web:19bf80e9987e7fe60e9b46',
 };
 
 // On localhost, use the Firebase emulators (npm run emulators), so that nothing
@@ -18,7 +16,6 @@ export const useEmulators = isLocalhost && !offline && !searchParams.has('produc
 export const firebaseConfig = offline ? null : useEmulators
   ? {
       apiKey: 'demo-key',
-      authDomain: 'demo-origami-player.firebaseapp.com',
       projectId: 'demo-origami-player',
     }
   : production;

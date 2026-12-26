@@ -1,27 +1,26 @@
 // The page: pick or drop a .origami file, then play it in a screen the size of
 // the prototype's device, scaled to fit the window.
 //
-// Address parameters: ?file=<url> opens a hosted file, ?p=<id> a saved
-// prototype, #<code> is a short link for such an address, and ?embed shows the prototype alone, for use in an iframe.
+// Address parameters: ?file=<url> opens a hosted file, /<code> is a short link
+// for such an address, and ?embed shows the prototype alone, for use in an iframe.
 import createOrigami from '../engine/origami.js';
 import { Player, deviceOf } from './player.js';
 import { timeNow } from './renderer.js';
-import { firebaseConfig, useEmulators } from './config.js';
 import { isOrigamiName, origamiUrl } from './links.js';
 import { codeIn, codeFor, queryFor } from './short.js';
 import { remember, recall, forget } from './recent.js';
-import { capturePreview, extractPrototypeMeta, formatBytes, formatDeviceLabel } from './preview.js';
-import { allDevices, findDevice, frameFor, loadDevices } from './devices.js';
+import { allDevices, findDevice, formatDeviceLabel, frameFor, loadDevices } from './devices.js';
 
 // A short link is looked up first: everything below goes by the address it stands for.
-const shortCode = codeIn(location.hash);
+const shortCode = codeIn(location.pathname);
 let shortProblem = '';
 const shortQuery = shortCode && await queryFor(shortCode).then(query => {
   if (!query) shortProblem = 'This link does not lead to a prototype.';
   return query;
 }, () => { shortProblem = 'Could not look up this link. Check your connection and try again.'; });
 const params = new URLSearchParams(shortQuery || location.search);
-addEventListener('hashchange', () => { if (codeIn(location.hash)) location.reload(); });
+// The page's own address, which a short link's code comes after.
+const home = new URL('.', location.href).pathname;
 const embedded = params.has('embed');
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 document.body.classList.toggle('embed', embedded);
@@ -37,8 +36,7 @@ const stored = (key, fallback) => { try { const v = localStorage.getItem(key); r
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
 let showFrame = stored('origami-player.frame', true) !== false;
 let showHand = stored('origami-player.hand', false) === true;
-// Which hand comes first is left to chance, so that none is the default one.
-let handAt = Math.floor(Math.random() * 4);
+let handAt = 0; // which hand, of the device's
 // Held in the other hand.
 let flipHand = stored('origami-player.flip', false) === true;
 // The status bar's clock: the time now, or 9:41.
@@ -101,7 +99,7 @@ let zoomPercent = parseZoom(params.get('zoom'));
 // 'fit' to the window, 'actual' size, or a 'custom' percentage, which is the only one with a number to set.
 let zoomMode = zoomPercent === null ? 'fit' : zoomPercent === 100 ? 'actual' : 'custom';
 let currentScale = 1;
-// What is playing: {name, bytes, source, device, saving, saveError}.
+// What is playing: {name, bytes, source, device}.
 // source says where others can get it: {file: url}, {id: saved prototype id}, or null for a local file.
 let current = null;
 
@@ -254,8 +252,9 @@ function layout() {
   const held = frame && frame.hand ? springs.hand.at : 0;
   const insets = frame ? frame.insets : [0, 0, 0, 0];
   const [top, left, bottom, right] = insets.map(v => v * framed);
-  const availW = fitBox.clientWidth, availH = fitBox.clientHeight;
-  const header = fitBox.getBoundingClientRect().top;
+  // The header lies over the top of the box; the device is placed in what it leaves.
+  const header = viewer.getBoundingClientRect().top;
+  const availW = fitBox.clientWidth, availH = fitBox.clientHeight - header;
   const headerIn = embedded ? 0 : Math.min(1, Math.max(0, header / (bar.offsetHeight || 1)));
 
   // The scale, and the middle of the device, at rest with or without its frame
@@ -283,7 +282,7 @@ function layout() {
     mix(rest(0, 0), rest(0, 1), held), mix(rest(1, 0), rest(1, 1), held), framed);
   currentScale = scale;
   let x = midX + (left - right - w) / 2 * scale;
-  let y = midY + (top - bottom - h) / 2 * scale;
+  let y = header + midY + (top - bottom - h) / 2 * scale;
   // On whole pixels at rest; between them while moving, or it would shiver.
   // The screen's size too, in pixels of the display: less than one is added or taken.
   let scaleX = scale, scaleY = scale;
@@ -417,7 +416,7 @@ function layoutHand(info, cx, cy, scale, held) {
     touchCursor.style.setProperty('--y', `${ev.clientY}px`);
     // The usual cursor carries on a little way below the header, except over the screen.
     const on = headerHidden || touchCursor.classList.contains('down') || screen.contains(ev.target)
-      || ev.clientY - fitBox.getBoundingClientRect().top > HEADER_MARGIN;
+      || ev.clientY - viewer.getBoundingClientRect().top > HEADER_MARGIN;
     fitBox.classList.toggle('touching', on);
     touchCursor.classList.toggle('on', on);
   };
@@ -582,7 +581,7 @@ function showHeaderToast(on) {
 function updateHeader(asked = false) {
   const away = headerHidden && (!!current || loading) && !embedded;
   if (!asked) bar.style.transition = 'none';
-  bar.style.setProperty('--height', `${bar.offsetHeight}px`);
+  document.body.style.setProperty('--height', `${bar.offsetHeight}px`);
   bar.classList.toggle('away', away);
   if (!asked) {
     getComputedStyle(bar).marginTop; // takes effect before it can move again
@@ -752,7 +751,6 @@ function arriveHome() {
   stopLoading(false);
   showWelcome();
   setStatus('');
-  if (cloudEnabled) refreshMine();
 }
 
 async function open(name, bytes, source = null) {
@@ -780,7 +778,7 @@ async function open(name, bytes, source = null) {
     }
     return;
   }
-  const entry = { name, bytes, source, device: result.device, saving: false, saveError: null };
+  const entry = { name, bytes, source, device: result.device };
   current = entry;
   setAddress(source);
   if (source) forget(); else if (!embedded) remember(name, bytes);
@@ -820,14 +818,12 @@ async function open(name, bytes, source = null) {
 
 // Keeps the address in step with what is playing, so it can be copied or reloaded.
 function setAddress(source) {
-  if (addressPinned && source && (source.id ? source.id === params.get('p') : source.file === params.get('file'))) return;
+  if (addressPinned && source && source.file === params.get('file')) return;
   addressPinned = false;
   const u = new URL(location.href);
-  u.hash = '';
+  u.pathname = home;
   u.searchParams.delete('file');
-  u.searchParams.delete('p');
-  if (source && source.id) u.searchParams.set('p', source.id);
-  else if (source && source.file) u.searchParams.set('file', source.file);
+  if (source) u.searchParams.set('file', source.file);
   history.replaceState(null, '', readable(u));
 }
 
@@ -847,7 +843,7 @@ function playable(url) {
   const own = address.origin === location.origin;
   return isOrigamiName(address.pathname) && (own || origamiUrl(address.href)) ? address : null;
 }
-async function openUrl(url, id = null) {
+async function openUrl(url) {
   url = String(url || '').trim();
   const address = playable(url);
   if (!address) {
@@ -869,7 +865,7 @@ async function openUrl(url, id = null) {
     return;
   }
   if (here !== visit) return;
-  await open(name, bytes, id ? { id, file: url } : { file: url });
+  await open(name, bytes, { file: url });
 }
 
 async function openFile(file) {
@@ -1185,7 +1181,7 @@ window.addEventListener('drop', ev => {
   else complain('That could not be read as a file. Save it to disk first, then drop it from there.');
 }, true);
 
-new ResizeObserver(layout).observe(fitBox);
+new ResizeObserver(layout).observe(viewer);
 
 // The drop zone's outline holds a whole number of dashes at any size, so the
 // last one never runs into the first where the line closes.
@@ -1197,353 +1193,10 @@ new ResizeObserver(() => {
   if (length) dropLine.setAttribute('pathLength', Math.round(length / DASH) * DASH);
 }).observe($('drop'));
 
-// ---- Firebase Auth & Firestore saved prototypes ----
-
-let signedInUser = null;
-let mineCount = 0;
-let mineLoading = false;
-
-const cloudEnabled = !!firebaseConfig;
-let cloudPromise = null;
-function getCloud() {
-  if (!cloudEnabled) return Promise.resolve(null);
-  if (!cloudPromise) {
-    cloudPromise = import('./cloud.js').then(m => m.createCloud(firebaseConfig, { emulators: useEmulators }));
-  }
-  return cloudPromise;
-}
-const message = err => (err && err.message ? err.message : String(err));
-
-function waitFrames(count = 2) {
-  return new Promise(resolve => {
-    let n = count;
-    const step = () => {
-      if (--n <= 0) resolve();
-      else requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  });
-}
-
-// A link from elsewhere can be saved to the account; a file on this computer,
-// or one of the site's own examples, cannot.
-const savable = entry => !!(entry && entry.source && !entry.source.id && origamiUrl(entry.source.file));
-
-// Saves the link of what is playing to the account: its address, name and a
-// thumbnail. The file itself is never uploaded.
-async function saveEntryToCloud(entry) {
-  if (!savable(entry) || entry.saving) return null;
-  const cloud = await getCloud();
-  if (!cloud || !cloud.user) return null;
-
-  entry.saving = true;
-  entry.saveError = null;
-
-  try {
-    // Let the renderer draw initial frames so thumbnail & layer stats are populated.
-    if (current === entry && player) {
-      await waitFrames(3);
-    }
-    const { info: _info, mouseInput: _mouse, ...ownDevice } = entry.device;
-    const meta = current === entry && player ? extractPrototypeMeta(player) : { device: ownDevice, stats: null };
-    const preview = current === entry && player ? await capturePreview(player) : null;
-
-    const id = await cloud.save({
-      name: entry.name,
-      url: entry.source.file,
-      device: meta.device || ownDevice,
-      preview,
-      stats: meta.stats,
-    });
-    entry.source = { id, file: entry.source.file };
-    entry.saving = false;
-    if (current === entry) {
-      setAddress(entry.source);
-      refreshShare();
-    }
-    refreshMine();
-    return id;
-  } catch (err) {
-    entry.saving = false;
-    const msg = cloud.formatError(err);
-    entry.saveError = msg;
-    showToast(`Could not save the link: ${msg}`);
-    throw err;
-  }
-}
-
-async function openSaved(id) {
-  showLoading('');
-  const here = visit;
-  try {
-    const cloud = await getCloud();
-    const saved = cloud && await cloud.load(id);
-    if (here !== visit) return;
-    if (!saved) { setStatus('This prototype is no longer available.', true); return; }
-    if (saved.url) await openUrl(saved.url, id);
-    else await open(saved.name, saved.bytes, { id }); // saved when files were stored
-  } catch (err) {
-    console.error(err);
-    setStatus('Could not load this prototype.', true);
-  }
-}
-
-function formatSavedDate(ts) {
-  if (!ts || !ts.toDate) return 'Saved just now';
-  const d = ts.toDate();
-  const now = new Date();
-  const diffMs = now.getTime() - d.getTime();
-  if (diffMs < 60 * 1000) return 'Saved just now';
-  if (d.toDateString() === now.toDateString()) {
-    return `Today, ${d.toLocaleTimeString(undefined, { timeStyle: 'short' })}`;
-  }
-  return d.toLocaleDateString(undefined, { dateStyle: 'medium' });
-}
-
-function renderPrototypeCard(item, cloud) {
-  const card = document.createElement('article');
-  card.className = 'proto-card';
-
-  const openBtn = document.createElement('button');
-  openBtn.type = 'button';
-  openBtn.className = 'proto-open';
-  openBtn.onclick = () => openSaved(item.id);
-
-  // Preview thumbnail stage
-  const deviceType = (item.device && item.device.type) || 'phone';
-  const thumb = document.createElement('div');
-  thumb.className = `proto-thumb ${deviceType}`;
-  if (item.preview) {
-    const img = document.createElement('img');
-    img.src = item.preview;
-    img.alt = '';
-    img.loading = 'lazy';
-    thumb.appendChild(img);
-  } else {
-    const fb = document.createElement('div');
-    fb.className = 'proto-thumb-fallback';
-    const mark = document.createElement('span');
-    mark.className = 'mark';
-    fb.appendChild(mark);
-    thumb.appendChild(fb);
-  }
-
-  // Card body with rich Origami prototype metadata
-  const body = document.createElement('div');
-  body.className = 'proto-body';
-
-  const title = document.createElement('div');
-  title.className = 'proto-title';
-  const displayName = String(item.name || 'Untitled').replace(/\.origami$/i, '');
-  title.textContent = displayName;
-
-  const deviceLine = document.createElement('div');
-  deviceLine.className = 'proto-device';
-  if (item.device && item.device.width && item.device.height) {
-    const label = item.device.label || formatDeviceLabel(item.device.key);
-    const orient = item.device.width > item.device.height && (deviceType === 'phone' || deviceType === 'tablet')
-      ? ' · Landscape' : '';
-    deviceLine.textContent = `${label} · ${Math.round(item.device.width)} × ${Math.round(item.device.height)}${orient}`;
-  } else {
-    deviceLine.textContent = 'Origami Prototype';
-  }
-
-  const pills = document.createElement('div');
-  pills.className = 'proto-pills';
-  const addPill = (text, accent = false) => {
-    const p = document.createElement('span');
-    p.className = accent ? 'proto-pill accent' : 'proto-pill';
-    p.textContent = text;
-    pills.appendChild(p);
-  };
-  if (item.stats && typeof item.stats.layers === 'number') {
-    addPill(`${item.stats.layers} ${item.stats.layers === 1 ? 'layer' : 'layers'}`);
-  }
-  if (item.url) {
-    try { addPill(new URL(item.url).hostname); } catch {}
-  } else if (item.size) {
-    addPill(formatBytes(item.size));
-  }
-  if (item.stats && item.stats.hasVideo) addPill('Video', true);
-  if (item.stats && item.stats.hasAudio) addPill('Audio', true);
-
-  const dateEl = document.createElement('div');
-  dateEl.className = 'proto-date';
-  dateEl.textContent = formatSavedDate(item.createdAt);
-
-  body.append(title, deviceLine, pills, dateEl);
-  openBtn.append(thumb, body);
-
-  // Quick card actions: Copy link + two-step Delete
-  const actions = document.createElement('div');
-  actions.className = 'proto-actions';
-
-  const copyBtn = document.createElement('button');
-  copyBtn.type = 'button';
-  copyBtn.className = 'card-action';
-  copyBtn.textContent = 'Link';
-  copyBtn.setAttribute('aria-label', `Copy Share Link for ${displayName}`);
-  copyBtn.onclick = async ev => {
-    ev.stopPropagation();
-    const url = shareAddress({ id: item.id }, false); // short as it is
-    try {
-      await navigator.clipboard.writeText(url);
-    } catch {
-      showToast('Share Link:', url);
-      return;
-    }
-    showCopied(copyBtn, 'Link');
-  };
-
-  const removeBtn = document.createElement('button');
-  removeBtn.type = 'button';
-  removeBtn.className = 'card-action';
-  removeBtn.textContent = '✕';
-  removeBtn.setAttribute('aria-label', `Delete ${displayName}`);
-  removeBtn.onclick = async ev => {
-    ev.stopPropagation();
-    if (!removeBtn.dataset.armed) {
-      removeBtn.dataset.armed = '1';
-      removeBtn.textContent = 'Delete?';
-      removeBtn.classList.add('armed');
-      setTimeout(() => {
-        delete removeBtn.dataset.armed;
-        removeBtn.textContent = '✕';
-        removeBtn.classList.remove('armed');
-      }, 4000);
-      return;
-    }
-    removeBtn.disabled = true;
-    try {
-      await cloud.remove(item.id);
-      if (current && current.source && current.source.id === item.id) {
-        current.source = current.source.file ? { file: current.source.file } : null;
-        setAddress(current.source);
-      }
-    } catch (err) {
-      showToast(`Could not delete: ${cloud.formatError(err)}`);
-    }
-    refreshMine();
-  };
-
-  actions.append(copyBtn, removeBtn);
-  card.append(openBtn, actions);
-  return card;
-}
-
-function updateAccountChrome(user) {
-  const label = user ? (user.displayName || user.email || 'Signed In') : '';
-  $('account-user').textContent = label;
-
-  // Nothing offers to sign in; whoever still is can sign out.
-  $('sign').hidden = !user;
-}
-
-async function refreshMine() {
-  const cloud = await getCloud();
-  if (!cloud) return;
-  const user = cloud.user;
-  signedInUser = user;
-  updateAccountChrome(user);
-
-  const box = $('mine');
-  const countBadge = $('mine-count');
-  box.textContent = '';
-
-  if (!user) {
-    mineCount = 0;
-    mineLoading = false;
-    countBadge.hidden = true;
-    $('account').hidden = true;
-    return;
-  }
-
-  $('account').hidden = false;
-  mineLoading = true;
-  $('mine-note').textContent = 'Loading your saved links…';
-
-  let list;
-  try {
-    list = await cloud.list();
-  } catch (err) {
-    console.error(err);
-    mineLoading = false;
-    mineCount = 0;
-    countBadge.hidden = true;
-    $('mine-note').textContent = `Could not load your prototypes. ${cloud.formatError(err)}`;
-    return;
-  }
-  if (cloud.user !== user) return;
-
-  mineLoading = false;
-  mineCount = list.length;
-  countBadge.hidden = list.length === 0;
-  countBadge.textContent = String(list.length);
-  $('mine-note').textContent = list.length
-    ? ''
-    : 'No saved links yet. Open an .origami file by its link, then choose Save link.';
-  box.textContent = '';
-
-  for (const item of list) {
-    box.appendChild(renderPrototypeCard(item, cloud));
-  }
-}
-
-// ---- Sign-in dialog (Google only) ----
-
-const authDialog = $('auth-dialog');
-const authGoogleBtn = $('auth-google');
-function setAuthStatus(text) {
-  $('auth-status').textContent = text;
-  $('auth-status').classList.toggle('error', !!text);
-}
-
-function openAuthDialog() {
-  setAuthStatus('');
-  if (!authDialog.open) authDialog.showModal();
-}
-
-$('auth-close').onclick = () => authDialog.close();
-authGoogleBtn.onclick = async () => {
-  setAuthStatus('');
-  authGoogleBtn.disabled = true;
-  // The popup answers to this very page, so `npm run dev` holds its reload.
-  window.__signingIn = true;
-  let cloud;
-  try {
-    cloud = await getCloud();
-    await cloud.signInWithGoogle();
-    authDialog.close();
-  } catch (err) {
-    if (!/popup-closed|cancelled-popup/.test(err && err.code)) {
-      setAuthStatus(cloud ? cloud.formatError(err) : message(err));
-    }
-  } finally {
-    authGoogleBtn.disabled = false;
-    window.__signingIn = false;
-  }
-};
-
-if (cloudEnabled && !embedded) {
-  $('sign').onclick = async () => {
-    const cloud = await getCloud();
-    if (cloud && cloud.user) {
-      await cloud.signOut();
-    } else {
-      openAuthDialog();
-    }
-  };
-  getCloud().then(cloud => cloud.onUser(user => {
-    signedInUser = user;
-    refreshMine();
-    refreshShare();
-  })).catch(err => console.error(err));
-}
-
 // ---- share: a link and an iframe embed code ----
 
 const shareDialog = $('share');
-let shareUrl = null; // the link in it, as a promise
+let shareUrl = null, shareEmbed = null; // the link and the embed code in it, as promises
 
 // How the prototype is being shown, kept in the address: ?zoom ?device ?color
 // ?frame ?hand ?flip ?time ?header. The zoom and the device are left out when they are the usual ones.
@@ -1575,8 +1228,8 @@ function saveSettings() {
 const readable = u => u.href.replace(/%3A/gi, ':').replace(/%2F/gi, '/');
 
 function shareAddress(source, embed) {
-  const u = new URL(location.pathname, location.origin);
-  if (source.id) u.searchParams.set('p', source.id); else u.searchParams.set('file', source.file);
+  const u = new URL(home, location.origin);
+  u.searchParams.set('file', source.file);
   if (params.has('production')) u.searchParams.set('production', '1');
   if (embed) {
     u.searchParams.set('embed', '1');
@@ -1588,12 +1241,24 @@ function shareAddress(source, embed) {
 }
 
 // The link to copy: a short one, or the whole address where that cannot be had.
-async function shareLink(source) {
-  const long = shareAddress(source, false), u = new URL(long);
+// Kept once made, so that what pointing at Share began is there for the click.
+const shareLinks = new Map(); // by whole address, as promises
+function shareLink(source) {
+  const long = shareAddress(source, false);
+  if (!shareLinks.has(long)) {
+    shareLinks.set(long, makeLink(long).then(link => {
+      if (link === long) shareLinks.delete(long); // to be tried again next time
+      return link;
+    }));
+  }
+  return shareLinks.get(long);
+}
+async function makeLink(long) {
+  const u = new URL(long);
   u.searchParams.delete('production');
   const code = await codeFor(u.searchParams.toString());
   if (!code) return long;
-  return `${location.origin}${location.pathname}${params.has('production') ? '?production=1' : ''}#${code}`;
+  return `${location.origin}${home}${code}${params.has('production') ? '?production=1' : ''}`;
 }
 
 // Copies a link that is still being made. The browser is told at once, while it
@@ -1633,16 +1298,25 @@ function refreshShare() {
   const source = current.source;
   $('share-links').hidden = !source;
   $('share-local').hidden = !!source;
-  if (source) {
-    // Shown once it is known, so that it does not change under the reader.
-    const link = shareUrl = shareLink(source);
-    $('share-url').value = '';
-    link.then(t => { if (shareUrl === link) $('share-url').value = t; });
-    $('share-embed').value = embedCode(source, current.name, current.device);
-    return;
-  }
+  if (!source) return;
+  // Shown once the link is known, so that nothing changes under the reader.
+  const link = shareUrl = shareLink(source);
+  const code = embedCode(source, current.name, current.device);
+  shareEmbed = Promise.resolve(code);
+  $('share-url').value = $('share-embed').value = '';
+  $('share-links').classList.add('loading');
+  link.then(text => {
+    if (shareUrl !== link) return;
+    $('share-links').classList.remove('loading');
+    $('share-url').value = text;
+    $('share-embed').value = code;
+  });
 }
 
+// Pointing at Share is enough to start on its link.
+$('share-open').onpointerenter = $('share-open').onfocus = () => {
+  if (current && current.source && !loading) shareLink(current.source);
+};
 $('share-open').onclick = () => {
   setShareStatus('');
   shareDialog.showModal();
@@ -1679,7 +1353,7 @@ for (const button of document.querySelectorAll('[data-copy]')) {
   button.onclick = async () => {
     const field = $(button.dataset.copy);
     try {
-      await copyLink(field.id === 'share-url' ? shareUrl : Promise.resolve(field.value));
+      await copyLink(field.id === 'share-url' ? shareUrl : shareEmbed);
     } catch {
       field.select();
       document.execCommand('copy');
@@ -1688,17 +1362,16 @@ for (const button of document.querySelectorAll('[data-copy]')) {
   };
 }
 
-// A prototype named in the address opens at once: ?file=<url> or ?p=<saved link's id>.
+// A prototype named in the address opens at once: ?file=<url>.
 // So does one dropped before this script was in (caught by index.html).
 const early = window.__earlyDrop || {};
 early.ready = true;
 const opening = early.file && !embedded ? openFile(early.file)
   : shortProblem ? Promise.resolve(complain(shortProblem))
-  : params.get('p') ? openSaved(params.get('p'))
-    : params.get('file') ? openUrl(params.get('file'))
-      : recall().then(file => (file && !embedded
-        ? open(file.name, file.bytes) // the page was reloaded while playing it
-        : $('drop').querySelector('.file-icon').decode()));
+  : params.get('file') ? openUrl(params.get('file'))
+    : recall().then(file => (file && !embedded
+      ? open(file.name, file.bytes) // the page was reloaded while playing it
+      : $('drop').querySelector('.file-icon').decode()));
 
 // The page fades in once it has what it opens with, or soon after regardless.
 Promise.race([Promise.resolve(opening).catch(() => {}), new Promise(done => setTimeout(done, 1200))])
@@ -1706,4 +1379,4 @@ Promise.race([Promise.resolve(opening).catch(() => {}), new Promise(done => setT
 
 // Warm the engine up so the first file opens quickly.
 getPlayer().catch(err => setStatus(`The player could not start: ${err && err.message ? err.message : err}`, true));
-window.__origami = { get player() { return player; }, getCloud, goHome, openFile, openAuthDialog };
+window.__origami = { get player() { return player; }, goHome, openFile };

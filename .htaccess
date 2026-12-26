@@ -1,3 +1,8 @@
 AddType application/wasm .wasm
 AddType application/octet-stream .origami
 AddOutputFilterByType DEFLATE application/wasm application/javascript text/css text/html application/json
+
+# A short link, /<code>, is the page itself, which looks the code up.
+RewriteEngine On
+RewriteBase /
+RewriteRule ^[0-9a-f]{10}$ index.html [L]

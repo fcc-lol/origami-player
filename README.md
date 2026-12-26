@@ -58,11 +58,10 @@ are built from origami-oss's device bundles and committed; to rebuild them
 - `?file=<url>` opens a hosted `.origami` file: an https link whose path ends
   in `.origami`, on a host that allows cross-origin requests. The samples use
   this, so every sample has a link.
-- `?p=<id>` opens a saved link (see below).
-- `#<code>` is a short link: the ten-character code stands for one of the
+- `/<code>` is a short link: the ten-character code stands for one of the
   addresses here, kept in Firestore at `links/<code>`. **Share**
-  gives these, always with the header hidden (`header=none`). Until Firebase is
-  set up (see below), or if it cannot be reached, it gives the whole address.
+  gives these, always with the header hidden (`header=none`). If Firestore
+  cannot be reached, it gives the whole address.
 - Adding `&embed=1` shows the prototype alone, with no toolbar, for iframes.
 - Adding `&zoom=<percent>` (e.g. `&zoom=75`) sets an explicit zoom percentage.
 - `&device=<key>`, `&color=<name>`, `&frame=1` or `0`, `&hand=1` to `4` and `&flip=1`
@@ -75,41 +74,21 @@ are built from origami-oss's device bundles and committed; to rebuild them
 prototype's device, for whatever is playing. A file opened from your computer
 has no link: put it somewhere public and paste its link in the same window.
 
-## Saving links (Firebase)
+## Short links (Firebase)
 
-The page offers no sign-in or **Save link** button at present; the code behind them
-is still here, and links saved earlier still open.
+The player hosts no prototypes: a short link keeps only the address it stands
+for, in Cloud Firestore, in the Firebase project named in `src/config.js`. That
+config is public by design; `cloud/firestore.rules` says what is allowed.
+Anyone can make a short link, without an account, and nobody can list, change or
+delete them. A code must be the start of its address's own SHA-256.
 
-The player hosts no prototypes. Saving is off until `src/config.js` holds a
-Firebase web app's config. With it, people can sign in with Google
-and, while playing a prototype opened by its link, choose
-**Save link**: the link is kept in their account in Firestore, shown as a
-preview card on the home page, and given a short `?p=<id>` address. The file
-stays where it is hosted; if it goes from there, the saved link stops playing.
+The rules are not part of the site's deploy. After changing them:
 
-- The file's address, its name, device info, layer stats and a compact WebP
-  preview thumbnail are stored at `prototypes/<id>`. Nothing else is.
-- `cloud/firestore.rules`: anyone with an id can read that record; only the
-  owner can list, create or delete theirs, and only an https address ending in
-  `.origami` is accepted.
-- Short links need no account: anyone can make one, and nobody can list, change
-  or delete them. A code must be the start of its address's own SHA-256.
-- Prototypes saved when the player stored files (as `Bytes` chunks at
-  `prototypes/<id>/chunks/<index>`) still play and can be deleted by their
-  owner. No new ones can be made.
-- The Firebase SDK is a separate chunk, loaded only when saving is configured.
+    npx -y firebase-tools@latest deploy --only firestore:rules --project origami-player
 
-To turn it on for a production project:
-
-1. In the Firebase console: add a web app, enable **Google** sign-in,
-   create a **Cloud Firestore** database, and add
-   the site's domain under Authentication > Settings > Authorized domains.
-2. Paste the web app's config into `src/config.js`.
-3. `npx -y firebase-tools@latest deploy --only firestore:rules --project <id>`
-
-To try it locally with no Firebase project, run the Auth & Firestore emulators
-(needs Java) and start the local server — on `localhost`, emulators are used
-automatically while `production` is `null`:
+On `localhost` the player uses the Firestore emulator (needs Java) instead, so
+that nothing tried there is kept in the real project. `?production` uses the
+real one, and `?offline` neither:
 
     npm run emulators        # in one terminal
     npm run dev              # in another, then http://localhost:5173/
@@ -120,4 +99,3 @@ automatically while `production` is `null`:
 - Particle emitters, maps, Lottie, shaders, clone layers, 3D models and views
 - Files that need migrating by a newer Origami first
 - Sound playback is implemented but untested; tested in Chrome only
-- Saving has been tried against the Firebase emulators only, not a real project

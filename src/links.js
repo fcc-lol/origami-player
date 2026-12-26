@@ -1,4 +1,4 @@
-// What may be played and saved: .origami files, and https links to them.
+// What may be opened: .origami files, and https links to them.
 const MAX_URL_CHARS = 2000;
 
 /** Whether a file's name, or an address's path, is that of an .origami file. */

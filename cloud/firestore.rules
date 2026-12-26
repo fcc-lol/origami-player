@@ -2,132 +2,19 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ===============================================================
-    // Assumed Data Model
-    // ===============================================================
-    //
-    // Collection: prototypes
-    // A saved link to an .origami file hosted elsewhere. No file is stored.
-    // Document ID: auto-generated high-entropy ID (acts as shareable link ?p=<id>)
-    // Immutable after creation (allow update: if false).
-    // Fields:
-    //   - owner: string (required, == request.auth.uid) - Firebase Auth UID of owner
-    //   - name: string (required, 1..200 chars) - display filename
-    //   - url: string (required, <= 2000 chars) - https address of an .origami file
-    //   - preview: null | string (required key, <= 150000 chars, base64 webp/jpeg/png data URI)
-    //   - device: null | map (required key; exact keys: key, label, type [strings <= 64],
-    //       width, height, scale [numbers > 0])
-    //   - stats: null | map (required key; exact keys: layers, images [ints >= 0],
-    //       hasAudio, hasVideo [bools])
-    //   - createdAt: timestamp (required, == request.time) - server timestamp
-    //
-    // Subcollection: prototypes/{id}/chunks
-    // From when files were stored here: the raw bytes of a prototype saved then.
-    // They can be read and deleted; none can be created.
-    //
-    // ===============================================================
-    // Helper Functions
-    // ===============================================================
-
-    function isAuthenticated() {
-      return request.auth != null;
-    }
-
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
-
-    function hasOnlyAllowedFields(fields) {
-      return request.resource.data.keys().hasOnly(fields);
-    }
-
-    function hasRequiredFields(fields) {
-      return request.resource.data.keys().hasAll(fields);
-    }
-
-    function isValidPreview(preview) {
-      return preview == null
-        || (preview is string
-            && preview.size() <= 150000
-            && preview.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$'));
-    }
-
-    function isValidDevice(device) {
-      return device == null
-        || (device is map
-            && device.keys().hasOnly(['key', 'label', 'type', 'width', 'height', 'scale'])
-            && device.keys().hasAll(['key', 'label', 'type', 'width', 'height', 'scale'])
-            && device.key is string && device.key.size() <= 64
-            && device.label is string && device.label.size() <= 64
-            && device.type is string && device.type.size() <= 64
-            && device.width is number && device.width > 0
-            && device.height is number && device.height > 0
-            && device.scale is number && device.scale > 0);
-    }
-
-    function isValidStats(stats) {
-      return stats == null
-        || (stats is map
-            && stats.keys().hasOnly(['layers', 'images', 'hasAudio', 'hasVideo'])
-            && stats.keys().hasAll(['layers', 'images', 'hasAudio', 'hasVideo'])
-            && stats.layers is int && stats.layers >= 0
-            && stats.images is int && stats.images >= 0
-            && stats.hasAudio is bool
-            && stats.hasVideo is bool);
-    }
-
-    function isValidUrl(url) {
-      return url is string
-        && url.size() <= 2000
-        && url.matches('^https://[^ ?#]+[.][oO][rR][iI][gG][aA][mM][iI]([?#].*)?$');
-    }
-
-    function isValidPrototype(data) {
-      return hasOnlyAllowedFields(['owner', 'name', 'url', 'preview', 'device', 'stats', 'createdAt'])
-        && hasRequiredFields(['owner', 'name', 'url', 'preview', 'device', 'stats', 'createdAt'])
-        && data.owner is string && data.owner == request.auth.uid
-        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
-        && isValidUrl(data.url)
-        && isValidPreview(data.preview)
-        && isValidDevice(data.device)
-        && isValidStats(data.stats)
-        && data.createdAt == request.time;
-    }
-
-    // ===============================================================
-    // Rules
-    // ===============================================================
-
-    // One document per saved link. Anyone with the auto-generated link
-    // (?p=<id>) can get it; only the owner can list, create, or delete theirs.
-    match /prototypes/{id} {
-      allow get: if true;
-      allow list: if isOwner(resource.data.owner);
-      allow create: if isAuthenticated() && isValidPrototype(request.resource.data);
-      allow update: if false;
-      allow delete: if isOwner(resource.data.owner);
-
-      // Files stored before saving became links only: read and delete, no more.
-      match /chunks/{chunkId} {
-        allow get, list: if true;
-        allow create, update: if false;
-        allow delete: if isOwner(resource.data.owner);
-      }
-    }
-
-    // Short links (/#<code>): the player's address query, under the start of its
+    // Short links (/<code>): the player's address query, under the start of its
     // own SHA-256. Anyone can make one, without an account, and anyone with the
     // code can get it. None can be listed, changed or deleted.
     match /links/{code} {
       allow get: if true;
-      allow create: if hasOnlyAllowedFields(['query'])
+      allow create: if request.resource.data.keys().hasOnly(['query'])
         && request.resource.data.query is string
         && request.resource.data.query.size() <= 4000
-        && request.resource.data.query.matches('^(file|p)=[^ ]+$')
+        && request.resource.data.query.matches('^file=[^ ]+$')
         && code == hashing.sha256(request.resource.data.query).toHexString().lower()[0:10];
     }
 
-    // Default deny on all other paths.
+    // Nothing else can be read or written.
     match /{document=**} {
       allow read, write: if false;
     }

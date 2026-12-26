@@ -28,7 +28,7 @@ let version = Date.now();
 const RELOAD = `<script>{
   let was = null;
   setInterval(async () => {
-    if (document.hidden || window.__signingIn) return;
+    if (document.hidden) return;
     try {
       const now = await (await fetch('/__reload', { cache: 'no-store' })).text();
       if (was !== null && now !== was) location.reload();
@@ -83,6 +83,7 @@ http.createServer(async (req, res) => {
   const base = rel.startsWith('/samples/') ? samples : root;
   if (rel.startsWith('/samples/')) rel = rel.slice('/samples'.length);
   if (rel.endsWith('/')) rel += 'index.html';
+  if (/^\/[0-9a-f]{10}$/.test(rel)) rel = '/index.html'; // a short link, as in .htaccess
   const file = path.join(base, rel);
   if (!file.startsWith(base + path.sep)) { res.writeHead(403).end(); return; }
   fs.readFile(file, (err, data) => {

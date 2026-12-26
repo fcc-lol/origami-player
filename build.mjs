@@ -14,11 +14,8 @@ await build({
   alias: { dflatbuffers: 'flatbuffers' },
   // The engine is loaded at run time from /engine/origami.js.
   external: ['../engine/origami.js'],
-  // Split so the Firebase SDK (src/cloud.js) loads only when saving is set up.
-  splitting: true,
   outdir: 'dist',
   entryNames: 'app',
-  chunkNames: 'chunks/[name]-[hash]',
   sourcemap: true,
   minify: true,
   logLevel: 'warning',

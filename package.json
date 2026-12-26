@@ -6,10 +6,9 @@
     "build": "node build.mjs",
     "start": "node server.mjs",
     "dev": "node build.mjs && node server.mjs --dev",
-    "emulators": "PATH=\"/opt/homebrew/opt/openjdk/bin:/opt/homebrew/opt/openjdk@21/bin:$PATH\" npx -y firebase-tools@15 emulators:start --only auth,firestore --project demo-origami-player"
+    "emulators": "PATH=\"/opt/homebrew/opt/openjdk/bin:/opt/homebrew/opt/openjdk@21/bin:$PATH\" npx -y firebase-tools@15 emulators:start --only firestore --project demo-origami-player"
   },
   "dependencies": {
-    "firebase": "^13.5.1",
     "flatbuffers": "22.10.26"
   },
   "devDependencies": {

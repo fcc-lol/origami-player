@@ -90,3 +90,53 @@ function handFor(info) {
     top: !!top,
   };
 }
+
+const DEVICE_LABELS = {
+  AppleThunderbolt: 'Apple Display',
+  'AppleWatch-38mm': 'Apple Watch 38mm',
+  'AppleWatch-42mm': 'Apple Watch 42mm',
+  DellUltraSharpHD: 'Dell UltraSharp',
+  DellXPS15: 'Dell XPS 15',
+  GalaxyNote5: 'Galaxy Note 5',
+  GalaxySDuos: 'Galaxy S Duos',
+  GalaxyY: 'Galaxy Y',
+  GooglePixel: 'Google Pixel',
+  GooglePixelXL: 'Google Pixel XL',
+  'MacBookPro-15': 'MacBook Pro 15"',
+  MotoE: 'Moto E',
+  MotoG: 'Moto G',
+  'Nexus5-3x': 'Nexus 5',
+  Nexus5x: 'Nexus 5X',
+  Nexus9: 'Nexus 9',
+  SamsungGalaxyS8: 'Galaxy S8',
+  SonyTV: 'Sony TV',
+  SonySmartWatch: 'SmartWatch',
+  MacWindow: 'Mac Window',
+  iPad: 'iPad',
+  iPadPro: 'iPad Pro',
+  iPhone5: 'iPhone 5',
+  iPhone6: 'iPhone 6',
+  iPhone6Plus: 'iPhone 6 Plus',
+  iPhoneX: 'iPhone X',
+  iPhoneXS: 'iPhone XS',
+  'iPhoneXS Max': 'iPhone XS Max',
+  iPhoneXR: 'iPhone XR',
+  iPhone12Pro: 'iPhone 12 Pro',
+  iPhone13: 'iPhone 13',
+  iPhone13Pro: 'iPhone 13 Pro',
+  iPhone13ProMax: 'iPhone 13 Pro Max',
+  iPhone13Mini: 'iPhone 13 Mini',
+};
+
+/** Formats an Origami device key like `iPhone13Pro` into a readable label. */
+export function formatDeviceLabel(key) {
+  if (!key) return 'Custom';
+  if (DEVICE_LABELS[key]) return DEVICE_LABELS[key];
+  return String(key)
+    .replace(/([a-z])([A-Z0-9])/g, '$1 $2')
+    .replace(/([0-9])([A-Z])/g, '$1 $2')
+    .replace(/[-_]+/g, ' ')
+    .trim()
+    // Each word with a capital, but for Apple's own (iPhone, iPad).
+    .replace(/(^|\s)(?!i[A-Z])([a-z])/g, (_, gap, letter) => gap + letter.toUpperCase());
+}

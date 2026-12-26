@@ -1,15 +1,15 @@
-// Short links: /#<code> stands for a longer address, kept in Firestore at
+// Short links: /<code> stands for a longer address, kept in Firestore at
 // links/<code> as {query}. The code is the start of the query's SHA-256, so the
 // same link always has the same code, and what a code stands for never changes.
-// Plain requests, so that opening one does not wait for the Firebase SDK.
+// Plain requests, so that the page needs no Firebase SDK.
 import { firebaseConfig, useEmulators } from './config.js';
 
 const CODE_LENGTH = 10;
-const CODE = new RegExp(`^#([0-9a-f]{${CODE_LENGTH}})$`);
+const CODE = new RegExp(`/([0-9a-f]{${CODE_LENGTH}})$`);
 const PATIENCE = 5000;
 
-/** The code in an address's #part, or null. */
-export const codeIn = hash => (CODE.exec(hash) || [])[1] || null;
+/** The code at the end of an address's path, or null. */
+export const codeIn = pathname => (CODE.exec(pathname) || [])[1] || null;
 
 function request(path, search = {}, options = {}) {
   const host = useEmulators ? 'http://127.0.0.1:8085' : 'https://firestore.googleapis.com';
