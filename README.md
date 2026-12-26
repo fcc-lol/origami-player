@@ -75,8 +75,8 @@ are built from origami-oss's device bundles and committed; to rebuild them
   they are changed, and **Share** puts them in its link.
 
 **Share** gives the link and an iframe embed code, both as the prototype is
-being shown, for whatever is playing. The iframe is sized to the device with its
-frame, hand and zoom. A file opened from your computer
+being shown, for whatever is playing. The iframe is as wide as
+where it is put, and as tall as the device with its frame, hand and zoom. A file opened from your computer
 has no link: put it somewhere public and paste its link in the same window.
 
 ## Short links (Firebase)

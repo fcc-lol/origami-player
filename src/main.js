@@ -1312,15 +1312,15 @@ function showCopied(button, label) {
   }, 1500));
 }
 
-// Sized to the device as it is shown: its frame, a hand and the zoom are allowed for.
+// As wide as where it is put, with the device in the middle, and as tall as the
+// device as it is shown: its frame, a hand and the zoom are allowed for.
 function embedCode(source, name) {
   const esc = t => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   const frame = showFrame ? currentFrame() : null;
-  const [top, left, bottom, right] = frame ? frame.insets : [0, 0, 0, 0];
-  const [roomX, roomY] = embedRoom(frame, 1, showHand ? 1 : 0);
-  const size = points => Math.ceil(points * (zoomPercent === null ? 1 : zoomPercent / 100) - 0.01);
-  const w = size(screenSize[0] + left + right + roomX * 2), h = size(screenSize[1] + top + bottom + roomY * 2);
-  return `<iframe src="${esc(shareAddress(source, true))}" width="${w}" height="${h}" `
+  const [top, , bottom] = frame ? frame.insets : [0, 0, 0];
+  const [, roomY] = embedRoom(frame, 1, showHand ? 1 : 0);
+  const h = Math.ceil((screenSize[1] + top + bottom + roomY * 2) * (zoomPercent === null ? 1 : zoomPercent / 100) - 0.01);
+  return `<iframe src="${esc(shareAddress(source, true))}" width="100%" height="${h}" `
     + `title="${esc(name.replace(/\.origami$/i, ''))}" style="border:0;color-scheme:light" allow="autoplay; fullscreen"></iframe>`;
 }
 
