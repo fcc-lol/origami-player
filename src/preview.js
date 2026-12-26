@@ -63,7 +63,9 @@ export function formatDeviceLabel(key) {
     .replace(/([a-z])([A-Z0-9])/g, '$1 $2')
     .replace(/([0-9])([A-Z])/g, '$1 $2')
     .replace(/[-_]+/g, ' ')
-    .trim();
+    .trim()
+    // Each word with a capital, but for Apple's own (iPhone, iPad).
+    .replace(/(^|\s)(?!i[A-Z])([a-z])/g, (_, gap, letter) => gap + letter.toUpperCase());
 }
 
 /** Formats byte counts into compact human-readable strings (e.g. `567 KB`, `3.7 MB`). */

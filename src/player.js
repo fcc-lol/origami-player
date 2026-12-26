@@ -5,6 +5,7 @@ import { Renderer } from './renderer.js';
 import { measureText, resetTextMeasurements } from './text.js';
 import { Engine, RequestType } from './engine.js';
 import { WireRendererUpdateInputRequestFT } from './gen/diamond/engine/wire-renderer-update-input-request-f';
+import { DeviceAppearance } from './gen/diamond/engine/device-appearance';
 import { TouchFT } from './gen/diamond/engine/touch-f';
 import { FloatVec2FT } from './gen/diamond/engine/float-vec2f';
 import { ClientButtonsFT } from './gen/diamond/engine/client-buttons-f';
@@ -13,6 +14,7 @@ import { OptionalFloatT } from './gen/diamond/engine/optional-float';
 import { TimedAssetInfoFT } from './gen/diamond/engine/timed-asset-info-f';
 import { PatchIndexPathTimedAssetInfoT } from './gen/diamond/engine/patch-index-path-timed-asset-info';
 import { MapPatchIndexPathTimedAssetInfoT } from './gen/diamond/engine/map-patch-index-path-timed-asset-info';
+import { RendererTextInputFT } from './gen/diamond/engine/renderer-text-input-f';
 
 // Screen sizes (points) and scales of Origami's devices, for files that name a
 // device without storing its size (DVDeviceFallbackInfo in origami-oss).
@@ -32,17 +34,30 @@ const DEVICES = {
   'iPhone13Pro': [390, 844, 3, 'phone'], 'iPhone13ProMax': [428, 926, 3, 'phone'], 'iPhone13Mini': [375, 812, 2.88, 'phone'],
 };
 
-/** The device a document was made for: {key, width, height, scale, type}. */
-export function deviceFromEditorData(editorData) {
+/**
+ * The device a document was made for: {key, width, height, scale, type, info}.
+ * find looks a key up among Origami's devices (see devices.js); info is what
+ * it found, or null for a device this player has no frame for.
+ */
+export function deviceFromEditorData(editorData, find) {
   const ed = editorData || {};
   const key = typeof ed.selectedDevice === 'string' && ed.selectedDevice ? ed.selectedDevice : 'iPhone6';
-  const known = DEVICES[key];
+  const info = (find && find(key)) || null;
+  const known = info ? [info.size[0], info.size[1], info.scale, info.type] : DEVICES[key];
   let [width, height] = Array.isArray(ed.selectedScreenSize) ? ed.selectedScreenSize.map(Number) : [0, 0];
   if (!(width > 0 && height > 0)) [width, height] = known || DEVICES.iPhone6;
   const scale = Number(ed.selectedScreenScale) > 0 ? Number(ed.selectedScreenScale) : known ? known[2] : 2;
   const type = typeof ed.selectedType === 'string' && ed.selectedType ? ed.selectedType : known ? known[3] : 'phone';
-  return { key, width, height, scale, type };
+  return { key, width, height, scale, type, info };
 }
+
+// The system cursor for each cursor of the Mouse Cursor patch (MouseCursorType).
+const CURSORS = [
+  '', 'none', 'default', 'default', 'text', 'crosshair', 'grabbing', 'grab', 'pointer', 'w-resize', 'e-resize',
+  'ew-resize', 'n-resize', 's-resize', 'ns-resize', 'default', 'vertical-text', 'not-allowed', 'alias', 'copy', 'context-menu',
+];
+// What a text field's keyboard type asks of an on-screen keyboard (KeyboardType).
+const INPUT_MODES = { 3: 'url', 4: 'numeric', 5: 'tel', 7: 'email', 8: 'decimal', 10: 'search', 11: 'numeric' };
 
 // Keys as the native viewer names them (NSEvent characters).
 const KEYS = {
@@ -50,6 +65,9 @@ const KEYS = {
   Enter: '\r', Tab: '\t', Escape: '\u001b', Backspace: '\u007f', Delete: '\uf728',
 };
 const MOUSE_ID = 1;
+
+// One of Origami's devices, as the player keeps the one it plays on.
+export const deviceOf = info => ({ key: info.key, width: info.size[0], height: info.size[1], scale: info.scale, type: info.type, info });
 
 export class Player {
   /** @param stage the element the prototype's screen is drawn in (sized in points) */
@@ -69,6 +87,10 @@ export class Player {
     p.muted = false;
     p.onFrame = null;
     p.onError = null;
+    p.findDevice = null;
+    // The text field being typed in: the engine names its layer, and keys go
+    // to a hidden field whose text is sent back (as the native viewer does).
+    p.typing = { key: '', path: null, text: '', enter: false, send: false, changedFrame: 0, field: p._typingField() };
     p._tick = p._tick.bind(p);
     p._listen();
     if (document.fonts && document.fonts.addEventListener) {
@@ -90,8 +112,10 @@ export class Player {
     const result = this.engine.load(bytes);
     this.loaded = !!result.ok;
     if (!result.ok) return result;
-    this.device = deviceFromEditorData(result.editorData);
+    this.device = deviceFromEditorData(result.editorData, this.findDevice);
+    this.renderer.statusBar = this.engine.mentions('ios.StatusBar');
     this._sendDevice();
+    this._endTyping();
     this.lastFrame = 0;
     this.pointers.clear();
     this.keys.clear();
@@ -102,26 +126,48 @@ export class Player {
     return result;
   }
 
+  /** Plays the prototype on another of Origami's devices (an entry of devices.js). */
+  setDevice(info) {
+    if (!this.loaded || !info) return;
+    this.device = deviceOf(info);
+    this._sendDevice();
+  }
+
+  // Draws the prototype as it is now, before the page is next painted. What
+  // follows from a change of screen takes the engine a few steps.
+  settle(steps = 4) {
+    if (!this.loaded || this.paused || !this.raf) return;
+    const now = performance.now();
+    for (let i = 0; i < steps; i++) this._frame(now + i);
+    this.lastTick = now;
+  }
+
   _sendDevice() {
     const d = this.device;
+    const info = d.info;
     const size = [d.width, d.height];
-    const landscape = d.width > d.height && (d.type === 'phone' || d.type === 'tablet');
+    const wide = d.width > d.height;
+    const landscape = wide && (d.type === 'phone' || d.type === 'tablet');
+    // A pointer is a mouse on a computer, and a finger elsewhere.
+    d.mouseInput = info ? !!info.mouse : d.type === 'computer' || d.type === 'window' || d.type === 'tv';
     this.engine.setConfig('deviceInfo', {
       key: d.key,
-      deviceIdentifier: d.key,
-      displayName: d.key,
+      deviceIdentifier: (info && info.identifier) || d.key,
+      displayName: (info && info.name) || d.key,
       screenSize: size,
       defaultScreenSize: size,
       defaultInterfaceOrientationScreenSize: size,
-      safeArea: [0, 0, 0, 0],
+      // The parts of the screen a device covers (status bar, home indicator): top, left, bottom, right.
+      safeArea: info ? (wide ? info.safe.landscape : info.safe.portrait) : [0, 0, 0, 0],
       screenScale: d.scale,
-      deviceCornerRadius: 0,
+      deviceCornerRadius: (info && info.radius) || 0,
       defaultDeviceOrientation: landscape ? 'LandscapeLeft' : 'Portrait',
       viewerWindowNative: d.type === 'window',
-      mouseInput: d.type === 'computer' || d.type === 'window',
-      platform: /^(iPhone|iPad|AppleWatch)/.test(d.key) ? 'iOS' : /^Mac|^Apple/.test(d.key) ? 'macOS' : 'Android',
+      mouseInput: d.mouseInput,
+      platform: (info && info.platform) || (/^(iPhone|iPad|AppleWatch)/.test(d.key) ? 'iOS' : /^Mac|^Apple/.test(d.key) ? 'macOS' : 'Android'),
       type: d.type,
     });
+    if (!d.mouseInput) this.stage.style.cursor = '';
   }
 
   start() {
@@ -143,6 +189,7 @@ export class Player {
     this.keys.clear();
     this.hover = null;
     this.loaded = false;
+    this._endTyping();
   }
 
   setPaused(paused) {
@@ -166,6 +213,7 @@ export class Player {
     this.lastFrame = 0;
     this._stopSounds();
     this.pointers.clear();
+    this._endTyping();
     if (this.paused) this._frame(performance.now());
   }
 
@@ -196,10 +244,94 @@ export class Player {
       const frame = Number(layers.engineFrameNumber);
       const size = this.renderer.update(layers);
       this.lastFrame = frame;
+      this._textStatus(layers.textInput, frame);
       if (this.onFrame) this.onFrame(size, frame);
     }
+    if (this.device.mouseInput) this._mouseCursor(time);
     this._updateSounds(time);
     this._openUrl(time);
+  }
+
+  // ---- mouse cursor ----
+
+  // On a device with a mouse, the cursor is the one the prototype asks for.
+  _mouseCursor(time) {
+    const res = this.engine.getMouseCursor(time);
+    const info = res && res.cursorInfo();
+    const cursor = (info && CURSORS[info.cursor()]) || '';
+    if (this.stage.style.cursor !== cursor) this.stage.style.cursor = cursor;
+  }
+
+  // ---- typing ----
+
+  _typingField() {
+    const field = document.createElement('textarea');
+    field.className = 'og-typing';
+    field.setAttribute('aria-label', 'Text field of the prototype');
+    field.autocomplete = 'off';
+    field.autocapitalize = 'off';
+    field.spellcheck = false;
+    field.tabIndex = -1;
+    document.body.appendChild(field);
+    const changed = () => {
+      const t = this.typing;
+      t.changedFrame = this.lastFrame + 1;
+      t.send = true;
+    };
+    field.addEventListener('input', () => {
+      this.typing.text = field.value;
+      changed();
+    });
+    field.addEventListener('keydown', ev => {
+      if (ev.isComposing) return;
+      if (ev.key === 'Enter') {
+        // Return is the field's action key; the prototype decides what it does.
+        ev.preventDefault();
+        this.typing.enter = true;
+        changed();
+      } else if (/^(Arrow|Home|End|Page)/.test(ev.key)) {
+        // Text is added and removed at its end only, as in the native viewer.
+        ev.preventDefault();
+      }
+    });
+    const toEnd = () => { try { field.setSelectionRange(field.value.length, field.value.length); } catch {} };
+    field.addEventListener('focus', toEnd);
+    return field;
+  }
+
+  // What the engine says about text editing, each frame (ITextInputManager).
+  _textStatus(status, frame) {
+    const t = this.typing;
+    const path = status && status.editingTextLayerPath;
+    const key = path && path.path && path.path.length ? path.path.map(e => e.patchId + ':' + e.loopIndex).join('/') : '';
+    const text = status && typeof status.currentText === 'string' ? status.currentText : '';
+    if (key !== t.key) {
+      if (!key) { this._endTyping(); return; }
+      t.key = key;
+      t.path = path;
+      t.text = text;
+      t.enter = false;
+      t.send = false;
+      t.field.value = text;
+      t.field.inputMode = INPUT_MODES[Number(status.keyboard)] || 'text';
+      t.field.focus({ preventScroll: true });
+    } else if (key && frame > t.changedFrame && t.field.value !== text) {
+      // The prototype changed the text itself (and has seen what was typed).
+      t.field.value = text;
+      t.text = text;
+    }
+  }
+
+  _endTyping() {
+    const t = this.typing;
+    if (!t) return;
+    const had = document.activeElement === t.field;
+    t.key = '';
+    t.path = null;
+    t.send = false;
+    t.enter = false;
+    t.field.value = '';
+    if (had) this.stage.focus({ preventScroll: true });
   }
 
   // ---- input ----
@@ -215,7 +347,8 @@ export class Player {
     el.addEventListener('pointerdown', ev => {
       if (!this.loaded) return;
       ev.preventDefault();
-      el.focus({ preventScroll: true });
+      // Keys go to the prototype, or to its text field while one is being typed in.
+      (this.typing.key ? this.typing.field : el).focus({ preventScroll: true });
       try { el.setPointerCapture(ev.pointerId); } catch {}
       const [x, y] = this._point(ev);
       const mouse = ev.pointerType === 'mouse';
@@ -240,6 +373,8 @@ export class Player {
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
     el.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') this.hover = null; });
+    // A press on the screen must not take the keys from a text field being typed in.
+    el.addEventListener('mousedown', ev => { if (this.typing.key) ev.preventDefault(); });
     el.addEventListener('contextmenu', ev => ev.preventDefault());
     el.addEventListener('dragstart', ev => ev.preventDefault());
     el.addEventListener('wheel', ev => {
@@ -271,6 +406,8 @@ export class Player {
     const e = this.engine;
     const input = new WireRendererUpdateInputRequestFT();
     input.isPrimary = true;
+    // What Device Info gives as the device's appearance: the page's own.
+    input.appearance = document.documentElement.classList.contains('dark') ? DeviceAppearance.Dark : DeviceAppearance.Light;
     input.frameNumber = BigInt(this.lastFrame);
     input.clientButtons = new ClientButtonsFT();
     for (const [pointerId, p] of this.pointers) {
@@ -293,6 +430,12 @@ export class Player {
         position.location = hover.location;
         input.mousePosition = position;
       }
+    }
+    const t = this.typing;
+    if (t.send && t.path) {
+      input.textInput = new RendererTextInputFT(t.path, BigInt(t.changedFrame), t.text, t.enter, 0, false, 0);
+      t.send = false;
+      t.enter = false;
     }
     input.keysDown = [...this.keys];
     if (this.scroll[0] || this.scroll[1]) {

@@ -8,10 +8,47 @@
 //     c (.og-c)  fill, image, corner radius, clipping; own content, then sublayers
 //     b (.og-b)  border, above the content and not clipped by it
 import { cssColor, cssPaintImage, firstColor, isGradient, isVisiblePaint, svgPaint } from './paint.js';
-import { buildText, fontFor } from './text.js';
+import { buildText, fontFor, measureText } from './text.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 let maskSerial = 0;
+
+// The size of an image layer with an automatic dimension: both automatic is
+// the image's own size; one automatic follows the other at the image's shape.
+function autoImageSize(L, image, w, h) {
+  if (!image || image.kind !== 'image' || !image.width || !image.height) return [w, h];
+  const iw = image.width / image.scale, ih = image.height / image.scale;
+  if (L.widthIsAuto && L.heightIsAuto) return [iw, ih];
+  if (L.heightIsAuto) return [w, w * ih / iw];
+  if (L.widthIsAuto) return [h * iw / ih, h];
+  return [w, h];
+}
+
+// The time as a status bar has it, with no AM or PM.
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+export function timeNow() {
+  const parts = timeFormat.formatToParts(new Date());
+  const part = type => (parts.find(p => p.type === type) || { value: '' }).value;
+  return `${part('hour')}:${part('minute')}`;
+}
+
+// 2D affine transforms [a, b, c, d, e, f], as in CSS matrix().
+const IDENTITY = [1, 0, 0, 1, 0, 0];
+const mul = (m, n) => [
+  m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+  m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+  m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
+];
+function invert(m) {
+  const det = m[0] * m[3] - m[1] * m[2];
+  if (!det) return null;
+  return [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det,
+    (m[2] * m[5] - m[3] * m[4]) / det, (m[1] * m[4] - m[0] * m[5]) / det];
+}
+const MASK_IMAGES = typeof navigator !== 'undefined' && /^Apple/.test(navigator.vendor || '');
+
+// How far a mask reaches past a layer that does not clip its sublayers.
+const MASK_REACH = 1500;
 let clipSerial = 0;
 
 // RenderLayerType
@@ -126,6 +163,7 @@ export class Renderer {
     this.engine = engine;
     this.root = root;
     this.resources = new Resources(engine);
+    this.currentTime = false; // the status bar's clock: the time now, or 9:41
     this.reset();
   }
 
@@ -135,9 +173,14 @@ export class Renderer {
     this.masks = new Map(); // key -> mask group
     this.maskOf = new Map(); // key of a layer in a mask's tree -> mask group
     this.videos = new Map(); // key -> node (video layers)
+    this.blurs = new Set(); // nodes of blur layers
+    this.flat = new Set(); // content drawn flat before it is turned (see fitBlurs)
+    this.maskDefs = null; // holds the masks of single elements (see setMask)
     this.hierarchyFrame = -2;
     this.tree = null;
     this.unsupported = new Set();
+    this.statusBar = false; // whether the document has Origami's status bar
+    this.clocks = new Map(); // key -> its text layer with no text, the time it shows
     this.screenWidth = 375;
     this.root.textContent = '';
     this.resources.clear();
@@ -149,7 +192,7 @@ export class Renderer {
     if (!rs) return null;
     const full = Number(rs.sparseUpdateAfterFrame) === 0;
     const dirty = new Set();
-    if (full) this.layers.clear();
+    if (full) { this.layers.clear(); this.clocks.clear(); }
     const list = (rs.layers && rs.layers.value) || [];
     for (let i = 0; i < list.length; i++) {
       const layer = list[i].second;
@@ -161,6 +204,7 @@ export class Renderer {
     const rootLayer = this.layers.get('');
     if (!rootLayer) return null;
     this.screenWidth = rootLayer.size.x || this.screenWidth;
+    if (this.statusBar) this.setClocks(dirty, rootLayer);
 
     const hierarchyFrame = this.engine.hierarchyFrame();
     if (full || hierarchyFrame !== this.hierarchyFrame || !this.tree) {
@@ -181,7 +225,38 @@ export class Renderer {
         this.paintMask(mask);
       }
     }
+    this.fitBlurs();
     return rootLayer.size;
+  }
+
+  // The engine's date formatter gives no text here, which leaves the clock of
+  // Origami's status bar empty: it is filled in, as wide as its text and placed
+  // as the engine places a layer. A bar given a time of its own keeps that.
+  setClocks(dirty, root) {
+    for (const key of dirty) {
+      const L = this.layers.get(key);
+      this.clocks.delete(key);
+      if (L.type !== T.TEXT || !L.text || L.text.text || !L.widthIsAuto || L.layerPath.path.length < 2) continue;
+      if (!/^System/.test(String(L.text.fontName || ''))) continue;
+      // Only in a component along the whole top of the screen.
+      const bar = this.layers.get(key.split('/')[0]);
+      if (!bar || Math.abs(bar.size.x - root.size.x) > 1 || bar.size.y > 80) continue;
+      if (Math.abs(bar.origin.y - bar.pivot.y * bar.size.y) > 1) continue;
+      this.clocks.set(key, '');
+    }
+    if (!this.clocks.size) return;
+    const time = this.currentTime ? timeNow() : '9:41';
+    for (const [key, shown] of this.clocks) {
+      if (shown === time) continue;
+      const L = this.layers.get(key), parent = this.layers.get(keyOf(L.parentLayerPath));
+      if (!parent) continue;
+      L.text.text = time;
+      const [w] = measureText(L.text, 0, L.size.y);
+      L.size.x = w;
+      L.origin.x = L.relativeTo.x * (parent.size.x - w) + L.position.x + L.pivot.x * w;
+      this.clocks.set(key, time);
+      dirty.add(key);
+    }
   }
 
   // ---- hierarchy ----
@@ -282,9 +357,15 @@ export class Renderer {
       el.appendChild(svg);
       el.style.mask = `url(#${id})`;
       el.style.webkitMask = `url(#${id})`;
-      mask = { key, el, maskEl };
+      mask = { key, el, maskEl, id, version: 0 };
+      el.__mask = mask;
       this.masks.set(key, mask);
     }
+    const hasBlur = h => {
+      const L = this.layers.get(keyOf(h.layerPath));
+      return !!L && (L.type === T.PRIVATE_BLUR || h.sublayers.some(hasBlur));
+    };
+    mask.blurred = sub.maskedLayers.some(hasBlur);
     mask.sub = sub;
     mask.dirty = true;
     this.seenMasks.add(key);
@@ -309,11 +390,17 @@ export class Renderer {
     c.className = 'og-c';
     el.appendChild(c);
     if (UNSUPPORTED[layer.type]) this.unsupported.add(UNSUPPORTED[layer.type]);
-    return { key, el, c, b: null, type: layer.type, hasChildren: false, own: null, sig: {} };
+    const node = { key, el, c, b: null, type: layer.type, hasChildren: false, own: null, sig: {} };
+    el.__node = node;
+    if (layer.type === T.PRIVATE_BLUR) this.blurs.add(node);
+    return node;
   }
 
   destroyNode(node) {
     node.el.remove();
+    this.dropMask(node.el);
+    this.dropMask(node.blurEl);
+    this.blurs.delete(node);
     if (node.video) {
       node.video.pause();
       node.video.removeAttribute('src');
@@ -334,10 +421,7 @@ export class Renderer {
     const takesImage = type === T.IMAGE || type === T.DEFAULT || type === T.SCENE_GROUP;
     const contents = L.contents && L.contents !== 0n ? L.contents : null;
     const image = takesImage && contents ? this.resources.get(contents) : null;
-    if (image && image.kind === 'image' && image.width && image.height && (L.widthIsAuto || L.heightIsAuto)) {
-      w = image.width / image.scale;
-      h = image.height / image.scale;
-    }
+    [w, h] = autoImageSize(L, image, w, h);
 
     if (type === T.SHAPE) {
       if (w === 0 && h === 0) {
@@ -371,6 +455,7 @@ export class Renderer {
     // Transform, composed as the native renderer does: perspective (only for
     // X/Y rotation or depth, and not inside a 3D scene), rotation, scale, depth.
     const topScene = type === T.SCENE_GROUP && !L.isInsideScene3dgroup;
+    const preserve = L.isInsideScene3dgroup || topScene;
     let t = `translate(${px(L.origin.x - pivotX * w)},${px(L.origin.y - pivotY * h)})`;
     if (!topScene) {
       const r = L.rotation, sc = L.scale, z = L.position.z;
@@ -384,8 +469,26 @@ export class Renderer {
       if (!inScene && z) t += ` translateZ(${px(z)})`;
     }
     s.transform = t;
+    // The same placement in two dimensions, for clips and masks worked out here.
+    {
+      const cx = pivotX * w, cy = pivotY * h;
+      let m = [1, 0, 0, 1, L.origin.x - cx, L.origin.y - cy];
+      if (!topScene) {
+        const a = L.rotation.z * Math.PI / 180;
+        const sx = L.scale.x * Math.cos(L.rotation.y * Math.PI / 180), sy = L.scale.y * Math.cos(L.rotation.x * Math.PI / 180);
+        if (a || sx !== 1 || sy !== 1) {
+          const cos = Math.cos(a), sin = Math.sin(a);
+          m = mul(m, mul([1, 0, 0, 1, cx, cy], mul([cos * sx, sin * sx, -sin * sy, cos * sy, 0, 0], [1, 0, 0, 1, -cx, -cy])));
+        }
+      }
+      node.m = m; node.w = w; node.h = h;
+      // Nothing shows through it: a picture, or a plain fill.
+      const stops = (L.backgroundColor && L.backgroundColor.gradientStops) || [];
+      node.solid = (!!image && image.kind === 'image' && L.contentMode !== MODE.ASPECT)
+        || (type !== T.SHAPE && stops.length > 0 && stops.every(s => s.color.w >= 1));
+      node.turned = !topScene && !preserve && !!(L.rotation.x || L.rotation.y || L.rotation.z % 90);
+    }
     s.transformOrigin = `${n3(pivotX * 100)}% ${n3(pivotY * 100)}%${L.pivot.z ? ' ' + px(L.pivot.z) : ''}`;
-    const preserve = L.isInsideScene3dgroup || topScene;
     s.transformStyle = preserve ? 'preserve-3d' : '';
     c.style.transformStyle = preserve ? 'preserve-3d' : '';
     if (topScene && L.perspective > 0) {
@@ -408,6 +511,8 @@ export class Renderer {
     // Shapes draw with their path and never clip to their bounds.
     const clips = L.masksToBounds && !isShape && type !== T.STANDARD_SHAPE;
     c.style.overflow = clips ? 'hidden' : '';
+    node.clips = clips;
+    node.rr = rounded ? rr : null;
 
     // Fill and content.
     switch (type) {
@@ -429,8 +534,12 @@ export class Renderer {
         const f = blur && blur.radius > 0
           ? `blur(${px(blur.radius)})${blur.saturation && blur.saturation !== 1 ? ` saturate(${n3(blur.saturation)})` : ''}`
           : '';
-        c.style.backdropFilter = f;
-        c.style.webkitBackdropFilter = f;
+        // The blur is drawn by an element of its own, which fitBlurs() keeps to
+        // the part of the layer that shows.
+        const blurEl = this.ownElement(node, 'div', 'og-blur');
+        blurEl.style.backdropFilter = f;
+        blurEl.style.webkitBackdropFilter = f;
+        node.blurEl = blurEl;
         this.setBackground(c, [cssPaintImage(L.backgroundColor, w, h)], ['100% 100%'], ['no-repeat'], ['0 0']);
         break;
       }
@@ -691,6 +800,290 @@ export class Renderer {
     const defs = document.createElementNS(SVG_NS, 'defs');
     m.appendChild(defs);
     this.paintMaskLayer(m, defs, mask.sub);
+    mask.html = m.innerHTML;
+    mask.version++;
+  }
+
+  // ---- blurs ----
+
+  // Puts a mask on one element: the mask's drawing, moved into the element's
+  // coordinates (toMask takes them to the mask's) and covering the box
+  // [x, y, w, h] there. It is an SVG mask in the page, which is there in the frame
+  // it is set in; a mask image would show nothing masked until it had loaded, each
+  // time it changed. Safari has the image: it does not mask HTML by reference.
+  setMask(el, key, mask, toMask, x, y, w, h) {
+    if ((el.__maskKey || '') === key) return;
+    el.__maskKey = key;
+    const s = el.style;
+    const inv = key && mask.html ? invert(toMask) : null;
+    if (!inv) {
+      this.dropMask(el);
+      s.mask = ''; s.webkitMask = '';
+      return;
+    }
+    const drawing = `<g transform="matrix(${inv.map(v => +v.toFixed(5)).join(' ')})">${mask.html}</g>`;
+    if (MASK_IMAGES) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${n3(w)}" height="${n3(h)}" viewBox="${n3(x)} ${n3(y)} ${n3(w)} ${n3(h)}">${drawing}</svg>`;
+      s.webkitMaskImage = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+      s.webkitMaskSize = `${px(w)} ${px(h)}`;
+      s.webkitMaskPosition = `${px(x)} ${px(y)}`;
+      s.webkitMaskRepeat = 'no-repeat';
+      s.maskClip = 'no-clip';
+      return;
+    }
+    let own = el.__ownMask;
+    if (!own) {
+      own = el.__ownMask = document.createElementNS(SVG_NS, 'mask');
+      own.id = `og-m${++maskSerial}`;
+      own.setAttribute('maskUnits', 'userSpaceOnUse');
+      own.style.maskType = 'alpha';
+      if (!this.maskDefs) {
+        this.maskDefs = document.createElementNS(SVG_NS, 'svg');
+        this.maskDefs.setAttribute('class', 'og-mask-defs');
+        this.maskDefs.__own = true;
+      }
+      if (!this.maskDefs.parentNode) this.root.prepend(this.maskDefs);
+      this.maskDefs.appendChild(own);
+      s.mask = `url(#${own.id})`;
+    }
+    own.setAttribute('x', n3(x)); own.setAttribute('y', n3(y));
+    own.setAttribute('width', n3(w)); own.setAttribute('height', n3(h));
+    own.innerHTML = drawing;
+  }
+
+  dropMask(el) {
+    if (!el || !el.__ownMask) return;
+    el.__ownMask.remove();
+    el.__ownMask = null;
+  }
+
+  // Browsers do not round a backdrop blur to the corners of a layer that
+  // clips it, and do not blur what is outside a masked element. So each blur
+  // is drawn in a box of its own: the part of the layer its ancestors let
+  // show, with their corners, and with their mask applied to it directly.
+  fitBlurs() {
+    for (const mask of this.masks.values()) {
+      this.placeMask(mask);
+      if (mask.spread) for (const h of mask.sub.maskedLayers) this.spreadMask(mask, h, IDENTITY);
+    }
+    const EPS = 0.01;
+    const flat = new Set();
+    for (const node of this.blurs) {
+      const el = node.blurEl;
+      if (!el || !node.m) continue;
+      let box = [0, 0, node.w, node.h];
+      const rounds = node.rr ? [{ box: box.slice(), rr: node.rr }] : [];
+      let masked = null;
+      let toParent = node.m; // the blur's coordinates -> those of the container reached
+      let p = node.el.parentElement;
+      while (p && p !== this.root) {
+        if (p.__mask) {
+          if (!masked && p.__mask.spread) masked = { mask: p.__mask, toMask: toParent };
+          p = p.parentElement;
+          continue;
+        }
+        const owner = p.parentElement && p.parentElement.__node;
+        if (!owner || !owner.m) break;
+        const [a, b, c, d, e, f] = toParent;
+        if (owner.clips) {
+          // Only clips that stay upright rectangles here are worked out.
+          if (Math.abs(b) > 1e-6 || Math.abs(c) > 1e-6 || a <= 0 || d <= 0) break;
+          const clip = [-e / a, -f / d, (owner.w - e) / a, (owner.h - f) / d];
+          if (owner.rr) rounds.push({ box: clip, rr: owner.rr.map(r => r / a) });
+          box = [Math.max(box[0], clip[0]), Math.max(box[1], clip[1]), Math.min(box[2], clip[2]), Math.min(box[3], clip[3])];
+        }
+        toParent = mul(owner.m, toParent);
+        p = owner.el.parentElement;
+      }
+      const w = box[2] - box[0], h = box[3] - box[1];
+      // A corner is rounded where the box still ends at a rounded ancestor's corner.
+      const rr = [0, 0, 0, 0];
+      for (const r of rounds) {
+        const left = Math.abs(r.box[0] - box[0]) < EPS, top = Math.abs(r.box[1] - box[1]) < EPS;
+        const right = Math.abs(r.box[2] - box[2]) < EPS, bottom = Math.abs(r.box[3] - box[3]) < EPS;
+        if (left && top) rr[0] = Math.max(rr[0], r.rr[0]);
+        if (right && top) rr[1] = Math.max(rr[1], r.rr[1]);
+        if (right && bottom) rr[2] = Math.max(rr[2], r.rr[2]);
+        if (left && bottom) rr[3] = Math.max(rr[3], r.rr[3]);
+      }
+      const sig = w > 0 && h > 0 && !this.seesThrough(node, box) ? `${n3(box[0])} ${n3(box[1])} ${n3(w)} ${n3(h)} ${rr.map(n3).join(' ')}` : '';
+      if (el.__fit !== sig) {
+        el.__fit = sig;
+        const s = el.style;
+        s.display = sig ? '' : 'none';
+        s.left = px(box[0]); s.top = px(box[1]); s.width = px(w); s.height = px(h);
+        s.borderRadius = rr.map(px).join(' ');
+      }
+      if (!sig) continue;
+      if (masked) {
+        // Chrome leaves the mask off a backdrop blur in a layer that is turned or
+        // tilted. A filter has the layer drawn flat first, and turned as a picture.
+        for (let e = node.el; e && e !== this.root; e = e.parentElement) {
+          if (e.__node && e.__node.turned) { flat.add(e.__node.c); break; }
+        }
+      }
+      const key = masked ? `${masked.mask.id}/${masked.mask.version}/${masked.toMask.map(n3).join(' ')}/${sig}` : '';
+      // The element starts at the box's corner, not at its layer's.
+      this.setMask(el, key, masked && masked.mask, masked && mul(masked.toMask, [1, 0, 0, 1, box[0], box[1]]), 0, 0, w, h);
+    }
+    for (const c of this.flat) if (!flat.has(c)) c.style.filter = '';
+    for (const c of flat) if (!this.flat.has(c)) c.style.filter = 'opacity(1)';
+    this.flat = flat;
+  }
+
+  // Whether a blur has only see-through content to work on. A layer that is faded,
+  // blended or filtered is drawn apart from what is behind it, and a blur in it
+  // sees no further than that: where that is not solid, the blurred copy would add
+  // to it, and the layer would jump in brightness as it starts or stops fading.
+  // `box` is the part of the blur that shows: [left, top, right, bottom].
+  seesThrough(node, box) {
+    const apart = n => {
+      const s = n.el.style;
+      return s.opacity !== '' || s.mixBlendMode !== '' || s.filter !== '' || n.c.style.filter !== '';
+    };
+    if (!node.m || apart(node)) return false;
+    let m = node.m, el = node.el; // the blur's coordinates -> those of el's parent
+    for (let p = el.parentElement; p && p !== this.root; p = el.parentElement) {
+      const x0 = m[4] + m[0] * box[0], y0 = m[5] + m[3] * box[1], x1 = m[4] + m[0] * box[2], y1 = m[5] + m[3] * box[3];
+      const owner = p.__mask ? null : p.parentElement.__node;
+      if (!p.__mask && (!owner || !owner.m)) return false;
+      if (owner && owner.solid) return false;
+      for (let e = el.previousElementSibling; e; e = e.previousElementSibling) {
+        const n = e.__node;
+        if (!n || !n.solid || !n.m || n.el.style.opacity !== '') continue;
+        const [a, , , d, x, y] = n.m;
+        // Nearly all of it will do: while a card grows, its picture can be a bit behind.
+        const over = Math.max(0, Math.min(x1, x + n.w * a) - Math.max(x0, x)) * Math.max(0, Math.min(y1, y + n.h * d) - Math.max(y0, y));
+        if (over >= 0.8 * (x1 - x0) * (y1 - y0)) return false;
+      }
+      if (p.__mask) {
+        if (!p.__mask.spread) return true;
+        el = p;
+        continue;
+      }
+      if (apart(owner)) return true;
+      m = mul(owner.m, m);
+      el = owner.el;
+    }
+    return false;
+  }
+
+  // A blur shows what is behind it, which it cannot see from inside a masked
+  // element. Around a blur the mask goes on each masked layer instead, unless a
+  // picture under the blur, itself masked, is all there is to see through it:
+  // then the picture is blurred first and the outcome masked, as one.
+  placeMask(mask) {
+    const picture = mask.blurred && this.pictureBehind(mask);
+    const spread = mask.blurred && !picture;
+    // An edge between two pixels of the display is half covered, and what is under
+    // the picture would show there as a line: it goes a little past its edges.
+    let bleed = '', origin = '';
+    if (picture) {
+      const M = this.layers.get(mask.key), [w, h] = [M.size.x, M.size.y];
+      if (w > 0 && h > 0) {
+        bleed = `scale(${n3((w + 6) / w)},${n3((h + 6) / h)})`;
+        origin = `${px(M.origin.x + (0.5 - M.pivot.x) * w)} ${px(M.origin.y + (0.5 - M.pivot.y) * h)}`;
+      }
+    }
+    if (mask.bleed !== bleed + origin) {
+      mask.bleed = bleed + origin;
+      mask.el.style.transform = bleed;
+      mask.el.style.transformOrigin = origin;
+    }
+    this.trimBelow(mask, picture);
+    if (mask.spread === spread) return;
+    if (mask.spread) {
+      const clear = h => {
+        const node = this.nodes.get(keyOf(h.layerPath));
+        if (node) this.setMask(node.el, '');
+        h.sublayers.forEach(clear);
+      };
+      mask.sub.maskedLayers.forEach(clear);
+    }
+    mask.spread = spread;
+    const ref = spread ? '' : `url(#${mask.id})`;
+    mask.el.style.mask = ref;
+    mask.el.style.webkitMask = ref;
+  }
+
+  // What is right under a blurred picture stops just short of the bottom edge they
+  // share, where the picture hides it: each softens that edge by itself, so the
+  // one below would still show there, as a thin line.
+  trimBelow(mask, on) {
+    const box = mask.el.parentElement && mask.el.parentElement.parentElement.__node;
+    const M = this.layers.get(mask.key);
+    const trims = new Set();
+    if (on && box && box.clips && M && this.solidAt(mask.sub, box.h)) {
+      const top = M.origin.y - M.pivot.y * M.size.y;
+      const left = M.origin.x - M.pivot.x * M.size.x;
+      const reaches = left <= 1 && left + M.size.x >= box.w - 1 && Math.abs(top + M.size.y - box.h) <= 1;
+      for (let e = mask.el.previousElementSibling; reaches && e; e = e.previousElementSibling) {
+        const n = e.__node;
+        if (!n || !n.m || n.turned || !n.solid || n.m[3] <= 0) continue;
+        const past = (n.m[5] + n.h * n.m[3] - (box.h - 1.5)) / n.m[3];
+        if (past <= 0) continue;
+        e.style.clipPath = `inset(-9999px -9999px ${n3(past)}px -9999px)`;
+        trims.add(e);
+      }
+    }
+    for (const e of mask.trims || []) if (!trims.has(e)) e.style.clipPath = '';
+    mask.trims = trims;
+  }
+
+  // Whether a mask lets everything through at its bottom edge, `bottom` down its
+  // container: a plain fill or an upright gradient that ends solid there.
+  solidAt(sub, bottom) {
+    const L = this.layers.get(keyOf(sub.layerPath));
+    if (!L || L.opacity < 1 || L.rotation.x || L.rotation.y || L.rotation.z || L.scale.x !== 1 || L.scale.y !== 1) return false;
+    const top = L.origin.y - L.pivot.y * L.size.y;
+    if (Math.abs(top + L.size.y - bottom) <= 1) {
+      const g = L.type === T.GRADIENT ? L.gradient && L.gradient.gradient : L.type === T.SHAPE ? null : L.backgroundColor;
+      const stops = (g && g.gradientStops) || [];
+      if (stops.length && stops.every(s => s.color.w >= 0.99)) return true;
+      if (stops.length > 1 && g.type <= 1 && Math.abs(g.startPosition.x - g.endPosition.x) < 0.001) {
+        const down = g.endPosition.y > g.startPosition.y;
+        if (down && g.endPosition.y <= 1 && stops.reduce((a, b) => (b.position >= a.position ? b : a)).color.w >= 0.99) return true;
+        if (!down && g.startPosition.y <= 1 && stops.reduce((a, b) => (b.position < a.position ? b : a)).color.w >= 0.99) return true;
+      }
+    }
+    return sub.sublayers.some(s => this.solidAt(s, bottom - top));
+  }
+
+  // Whether the first of the masked layers is a picture that fills the mask.
+  pictureBehind(mask) {
+    const M = this.layers.get(mask.key);
+    const key = keyOf(mask.sub.maskedLayers[0].layerPath);
+    const L = this.layers.get(key), node = this.nodes.get(key);
+    if (!M || !L || !node || !node.m || node.turned || L.type !== T.IMAGE || L.opacity < 1) return false;
+    if (L.contentMode === MODE.ASPECT || !L.contents || !this.resources.get(L.contents)) return false;
+    const [a, , , d, x, y] = node.m, slack = 1;
+    const left = M.origin.x - M.pivot.x * M.size.x, top = M.origin.y - M.pivot.y * M.size.y;
+    return x <= left + slack && y <= top + slack
+      && x + node.w * a >= left + M.size.x - slack && y + node.h * d >= top + M.size.y - slack;
+  }
+
+  // Puts a spread mask on the masked layers that hold no blur (blurs take it
+  // in fitBlurs). toMask takes the coordinates h is placed in to the mask's.
+  spreadMask(mask, h, toMask) {
+    const key = keyOf(h.layerPath);
+    const node = this.nodes.get(key);
+    const L = this.layers.get(key);
+    if (!node || !L || !node.m) return;
+    if (L.type === T.PRIVATE_BLUR) return;
+    const own = mul(toMask, node.m);
+    const holdsBlur = k => {
+      const l = this.layers.get(keyOf(k.layerPath));
+      return !!l && (l.type === T.PRIVATE_BLUR || k.sublayers.some(holdsBlur));
+    };
+    if (h.sublayers.some(holdsBlur)) {
+      this.setMask(node.el, '');
+      for (const child of h.sublayers) this.spreadMask(mask, child, own);
+      return;
+    }
+    const reach = node.clips ? 0 : MASK_REACH;
+    const x = -reach, y = -reach, w = node.w + reach * 2, hh = node.h + reach * 2;
+    const sig = `${mask.id}/${mask.version}/${own.map(n3).join(' ')}/${n3(w)} ${n3(hh)}`;
+    this.setMask(node.el, sig, mask, own, x, y, w, hh);
   }
 
   // One layer of a mask's tree, as SVG in its parent's coordinates. Depth
@@ -704,10 +1097,7 @@ export class Renderer {
     let d = null;
     const contents = L.contents && L.contents !== 0n ? L.contents : null;
     const image = (type === T.IMAGE || type === T.DEFAULT) && contents ? this.resources.get(contents) : null;
-    if (image && image.kind === 'image' && image.width && image.height && (L.widthIsAuto || L.heightIsAuto)) {
-      w = image.width / image.scale;
-      h = image.height / image.scale;
-    }
+    [w, h] = autoImageSize(L, image, w, h);
     if (type === T.SHAPE) {
       if (w === 0 && h === 0) {
         const r = this.engine.layerOutline(L.layerPath, 0, 0);

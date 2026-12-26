@@ -24,4 +24,4 @@ await build({
 });
 
 for (const f of ['index.html', 'style.css', '.htaccess']) fs.copyFileSync(f, 'dist/' + f);
-for (const d of ['engine', 'samples']) fs.cpSync(d, 'dist/' + d, { recursive: true });
+for (const d of ['engine', 'samples', 'assets']) fs.cpSync(d, 'dist/' + d, { recursive: true });

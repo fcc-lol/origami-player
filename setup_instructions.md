@@ -1,8 +1,8 @@
 # Firebase Production Setup Instructions
 
-This guide walks through creating or connecting a Firebase project and enabling **Authentication** (Google + Email/Password) and **Cloud Firestore** to move user accounts and prototype saving into production.
+This guide walks through creating or connecting a Firebase project and enabling **Authentication** (Google sign-in) and **Cloud Firestore** to move user accounts and saved links into production.
 
-Because prototypes are stored directly in Firestore (metadata + WebP thumbnail + chunked binary subcollection, up to 20 MB per prototype), **Firebase Cloud Storage and a Blaze billing upgrade are not required** — this setup works on Firebase's free **Spark** plan.
+The player hosts no prototype files: an account keeps links to `.origami` files hosted elsewhere, one small Firestore document each (address, name, WebP thumbnail). **Firebase Cloud Storage and a Blaze billing upgrade are not required** — this setup works on Firebase's free **Spark** plan.
 
 ---
 
@@ -56,11 +56,10 @@ npx -y firebase-tools@latest projects:list
 
 ---
 
-## 3. Enable Firebase Authentication (Google + Email/Password)
+## 3. Enable Firebase Authentication (Google)
 
 1. Open the Firebase Console → **Build → Authentication → Get started** (if not yet initialized).
-2. Under the **Sign-in method** tab, enable both providers:
-   - **Email/Password**: Toggle **Enable** (keep "Email link (passwordless sign-in)" off unless desired) → **Save**.
+2. Under the **Sign-in method** tab, enable the one provider the player uses:
    - **Google**: Toggle **Enable**, set a **Public-facing name** (e.g. `Origami Player`) and a **Project support email** → **Save**.
 3. Under **Authentication → Settings → Authorized domains**:
    - Ensure your production domain is listed (for example: `origami-player.fcc.lol`).
@@ -89,9 +88,10 @@ npx -y firebase-tools@latest deploy --only firestore:rules --project <PROJECT_ID
 ```
 
 These rules enforce:
-- Anyone with a prototype's auto-generated link (`?p=<id>`) can load and play that prototype and its binary chunks.
-- Only the signed-in owner can list, create, or delete their own prototypes.
-- Strict schema, field-type, thumbnail format/size, and 20 MiB / 900 KiB chunk bounds on creation.
+- Anyone with a saved link's auto-generated address (`?p=<id>`) can read that record, and so play the file it points to.
+- Only the signed-in owner can list, create, or delete their own saved links.
+- Strict schema, field-type and thumbnail format/size checks on creation; the address must be https and end in `.origami`.
+- Prototypes stored as files by earlier versions can still be read and deleted, but no file chunks can be written.
 
 ---
 
@@ -119,13 +119,14 @@ const production = {
 1. Build and deploy the site to your host (pushing to `main` builds `dist/` and deploys automatically).
 2. Run a quick smoke test on the live production URL:
    - **Signed-out state**: Confirm example prototypes are visible and **Sign in** opens the Auth modal.
-   - **Sign-up / Sign-in**: Test both **Continue with Google** and **Create account** (Email/Password), plus **Forgot password?**.
+   - **Sign-in**: Test **Continue with Google**.
    - **Empty state**: Confirm example prototypes remain visible when signed in with 0 saved prototypes.
-   - **Auto-save & rich cards**: Drop or open a `.origami` file, wait for the toolbar pill to change to **Saved**, click **Prototypes** to return home, and verify:
+   - **Local files are not saved**: Drop or choose a `.origami` file and confirm it plays with no save pill, and that a file of another type is refused.
+   - **Save link & rich cards**: Paste an https link to a hosted `.origami` file, choose **Save link** in the toolbar, wait for it to read **Saved**, click **Prototypes** to return home, and verify:
      - Example prototypes are now hidden.
-     - Your prototype appears as a card with its rendered preview thumbnail, device dimensions, layer count, and file size.
-   - **Public share link**: Copy the prototype's share link (`?p=<id>`) and open it in an incognito/private window to confirm it plays while signed out.
-   - **Delete**: Delete the test prototype (two-click confirm) and confirm the empty state + example prototypes return.
+     - The link appears as a card with its rendered preview thumbnail, device dimensions, layer count, and host.
+   - **Public share link**: Copy the card's share link (`?p=<id>`) and open it in an incognito/private window to confirm it plays while signed out.
+   - **Delete**: Delete the test link (two-click confirm) and confirm the empty state + example prototypes return.
 
 ---
 
@@ -133,5 +134,4 @@ const production = {
 
 - **`auth/unauthorized-domain` on Google Sign-In**: Add your production hostname (without `https://` or port) under **Firebase Console → Authentication → Settings → Authorized domains**.
 - **`permission-denied` when saving or listing**: Confirm `cloud/firestore.rules` has been deployed to `<PROJECT_ID>` via Step 5.
-- **Password reset emails land in spam**: Customize the sender/template under **Firebase Console → Authentication → Templates → Password reset**.
-- **Local testing with emulators**: Run `npm run emulators` (requires Java 25+) and `npm run dev`, then open `http://localhost:5173/?emulator`.
+- **Local testing with emulators**: Run `npm run emulators` (requires Java 21+) and `npm run dev`, then open `http://localhost:5173/?emulator`.

@@ -1,0 +1,19 @@
+Device frame image — Attribution & License
+==========================================
+
+The device frame image in this Origami custom device (.origamidevice) bundle
+is derived from a Figma Community resource:
+
+  Source : https://www.figma.com/community/file/1600584030566600974
+  Author : see the Figma Community page above for the original creator
+  License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+           https://creativecommons.org/licenses/by/4.0/
+           Full legal text:
+           https://creativecommons.org/licenses/by/4.0/legalcode.txt
+
+Changes made: the original artwork was cropped, scaled, and packaged into an
+Origami custom device bundle for use in Origami Studio.
+
+Under CC BY 4.0 you are free to share and adapt this material for any purpose,
+provided you give appropriate credit, provide a link to the license, and
+indicate if changes were made.

@@ -6,29 +6,38 @@
   --ink: #1b1a19;
   --ink-2: #6b6864;
   --line: rgba(0, 0, 0, 0.1);
-  --accent: #3a5bff;
+  --fill: rgba(0, 0, 0, 0.06);
+  --fill-2: rgba(0, 0, 0, 0.1);
+  --accent: #0a6fef;
   --accent-ink: #ffffff;
   --danger: #d1362f;
   --ok: #1b8a4b;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 12px 40px rgba(0, 0, 0, 0.14);
   --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 20px rgba(0, 0, 0, 0.06);
+  /* The three text sizes: buttons and everything of their size, titles, and the lines under titles. */
+  --fs: 15px;
+  --fs-title: 22px;
+  --fs-sub: 17px;
   --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #161615;
-    --panel: #232322;
-    --surface: #1b1b1a;
-    --ink: #f2f1ef;
-    --ink-2: #a09d98;
-    --line: rgba(255, 255, 255, 0.12);
-    --accent: #7c93ff;
-    --accent-ink: #0d1024;
-    --danger: #ff8078;
-    --ok: #4cd98a;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 16px 48px rgba(0, 0, 0, 0.55);
-    --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.3);
-  }
+/* Set by the script at the top of the page: the choice in the menu, or the system's. */
+:root[data-appearance="light"] { color-scheme: light; }
+:root[data-appearance="dark"] { color-scheme: dark; }
+:root.dark {
+  --bg: #161615;
+  --panel: #232322;
+  --surface: #1b1b1a;
+  --ink: #f2f1ef;
+  --ink-2: #a09d98;
+  --line: rgba(255, 255, 255, 0.12);
+  --fill: rgba(255, 255, 255, 0.08);
+  --fill-2: rgba(255, 255, 255, 0.14);
+  --accent: #0a6fef;
+  --accent-ink: #ffffff;
+  --danger: #ff8078;
+  --ok: #4cd98a;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 16px 48px rgba(0, 0, 0, 0.55);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.3);
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -37,197 +46,234 @@ body {
   flex-direction: column;
   background: var(--bg);
   color: var(--ink);
-  font: 14px/1.45 var(--ui);
+  font: var(--fs)/1.45 var(--ui);
+  cursor: default; /* the arrow everywhere, on buttons too */
+  -webkit-user-select: none; user-select: none; /* but for what is in a field, below */
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+  /* Faded in by main.js when ready; shown anyway if the script never comes. */
+  opacity: 0;
+  animation: show 0.3s 4s forwards;
 }
+/* Light mode is plain white. */
+:root:not(.dark) body { --bg: #ffffff; }
+input, textarea { -webkit-user-select: text; user-select: text; }
+:is(input, textarea):not(.screen *, [type="file"], :disabled) { cursor: text; }
+::selection { background: var(--accent); color: #fff; }
+body.ready { opacity: 1; animation: none; transition: opacity 0.35s ease; }
+@keyframes show { to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { body.ready { transition: none; } }
 [hidden] { display: none !important; }
 
 .bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
+  /* The file sits in the middle of the window, whatever is at either side. */
+  flex: none; display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: center;
+  gap: 16px;
+  padding: 28px 28px 0;
 }
-.bar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.bar-right { display: flex; align-items: center; gap: 6px; flex: none; }
-.brand-btn {
-  display: inline-flex; align-items: center; gap: 8px;
-  padding: 4px 8px 4px 4px;
-  border: 0; border-radius: 7px;
-  background: transparent; color: var(--ink);
-  font: 600 13px/1 var(--ui); cursor: pointer;
-  white-space: nowrap; flex: none;
+/* Put away, it fades as it slides up, and gives its room to the prototype. */
+.bar { transition: margin-top 0.3s cubic-bezier(0.2, 0, 0, 1), opacity 0.25s ease, visibility 0.3s; }
+.bar.away { margin-top: calc(-1 * var(--height, 64px)); opacity: 0; visibility: hidden; }
+/* It comes in after the device, or by itself if that takes long. */
+.bar.waiting { opacity: 0; animation: show 0.25s ease 2.5s forwards; }
+@media (prefers-reduced-motion: reduce) { .bar { transition: none; } }
+.bar-file { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bar-left { display: flex; align-items: center; }
+.bar-right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.doc { margin: 0; min-width: 0; font-weight: 600; font-size: var(--fs); line-height: 24px; }
+/* The file's name opens the menu. */
+.doc-btn {
+  /* 17px at either end, 12px after the icon and 10px before the arrow, measured to what is drawn: both
+     pictures have clear edges of their own. */
+  display: flex; align-items: center;
+  max-width: 100%; height: 36px; padding: 0 12px 0 14.03px;
+  border: 0; border-radius: 999px; background: none; color: inherit;
+  font: inherit; letter-spacing: inherit;
 }
-.brand-btn:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
-.brand-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.bar-sep { color: var(--ink-2); opacity: 0.45; user-select: none; }
-.doc { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.meta { color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.save-pill {
-  flex: none;
-  font: 500 12px/1 var(--ui);
-  padding: 4px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--ink) 4%, transparent);
-  color: var(--ink-2);
-  cursor: pointer;
-  white-space: nowrap;
+.doc-btn:hover, .bar-file:has(#menu:popover-open) .doc-btn { background: var(--fill); }
+.doc-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.doc-btn .doc-icon { margin-right: 9.03px; translate: 0 0.44px; }
+.doc-btn .icon { flex: none; width: 20px; height: 20px; margin-left: 5px; translate: 0 1px; color: var(--ink-2); } /* level with the lowercase letters */
+#doc-name {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  /* Cut to its capitals, so that those are what is centred with the pictures; the
+     padding leaves room for the tails. */
+  text-box: trim-both cap alphabetic; padding: 6px 0;
 }
-.save-pill:hover:not(:disabled) { border-color: var(--accent); color: var(--ink); }
-.save-pill:disabled { cursor: default; }
-.save-pill.saved {
-  border-color: color-mix(in srgb, var(--ok) 35%, transparent);
-  background: color-mix(in srgb, var(--ok) 11%, transparent);
-  color: var(--ok);
-}
-.save-pill.error {
-  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
-  color: var(--danger);
-}
-.account-pill { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.doc-icon { display: block; width: 20px; height: 20px; flex: none; }
 
 .mark {
   flex: none;
-  width: 16px; height: 16px;
-  background: var(--accent);
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  width: 18px; height: 18px;
+  background: url(assets/logo.png) center / contain no-repeat;
 }
-.mark.big { width: 36px; height: 36px; }
+/* Pictures, not things to pick up. */
+.mark, .file-icon, .doc-icon, .device-frame { -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
+.file-icon { display: block; width: 96px; height: 96px; }
 
-.btn {
-  font: inherit;
-  color: var(--ink);
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  padding: 5px 11px;
-  cursor: pointer;
+/* ---- buttons: every one is a secondary (a soft fill) or a primary (the accent) ---- */
+.btn, .zoom-step, .card-action, .dialog .x, .toast button {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 36px; padding: 0 23px;
+  border: 0; border-radius: 999px;
+  background: var(--fill); color: var(--ink);
+  font: 500 var(--fs)/1 var(--ui);
   white-space: nowrap;
 }
-.btn:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 7%, transparent); }
-.btn:disabled { opacity: 0.55; cursor: default; }
-.btn:focus-visible, .sample:focus-visible, .proto-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.btn.primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); font-weight: 600; }
-.btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
-.btn.large { padding: 9px 18px; font-size: 15px; }
-.btn[aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+:is(.btn, .zoom-step, .card-action, .dialog .x, .toast button):hover:not(:disabled) { background: var(--fill-2); }
+:is(.btn, .zoom-step, .card-action, .dialog .x, .toast button):disabled { opacity: 0.5; cursor: default; }
+:is(.btn, .zoom-step, .card-action, .dialog .x, .toast button, .proto-open):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+/* Pressed, a button gives; let go, it springs back past its size and settles. */
+:root { --bounce: linear(0, 0.35 8%, 0.86 18%, 1.13 28%, 1.18 34%, 1.1 45%, 0.98 58%, 0.96 66%, 1 82%, 1); }
+button { transition: scale 0.45s var(--bounce), background-color 0.18s ease, color 0.18s ease, filter 0.18s ease, opacity 0.18s ease; }
+button:active:not(:disabled) { scale: 0.9; transition: scale 0.1s ease-out, background-color 0.18s ease, color 0.18s ease, filter 0.18s ease; }
+.proto-open:active { scale: 0.96; }
+.menu button:active:not(:disabled) { scale: none; transition: background-color 0.1s ease; }
+@media (prefers-reduced-motion: reduce) { button:active:not(:disabled) { scale: 1; } }
+/* Short words get buttons of one width. */
+.btn { min-width: 88px; }
+/* One glyph: a circle the height of the rest. */
+.zoom-step, .dialog .x, .toast button { width: 36px; padding: 0; flex: none; }
+.btn.icon-btn { width: 36px; min-width: 0; padding: 0; flex: none; }
+#home-btn .icon { width: 22px; height: 22px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.icon { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.btn[aria-pressed="true"] { background: var(--fill-2); }
 
-.zoom-control { position: relative; display: inline-flex; align-items: center; }
-.zoom-popover {
-  position: absolute; top: 100%; left: 50%;
-  transform: translate(-50%, -4px);
-  padding-top: 6px;
-  z-index: 20;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-.zoom-control:hover .zoom-popover,
-.zoom-control:focus-within .zoom-popover {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transform: translate(-50%, 0);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .zoom-popover { transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s ease; }
-}
-.zoom-stepper {
-  display: inline-flex; align-items: center; gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--line); border-radius: 8px;
-  background: var(--panel);
-}
-.zoom-popover .zoom-stepper { box-shadow: var(--shadow); }
-.zoom-step {
-  width: 24px; height: 24px; padding: 0;
-  border: 0; border-radius: 5px;
-  background: transparent; color: var(--ink);
-  font: 600 15px/1 var(--ui); cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center;
-}
-.zoom-step:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 8%, transparent); }
-.zoom-step:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.zoom-step:disabled { opacity: 0.35; cursor: default; }
-.zoom-action {
-  height: 24px; padding: 0 7px;
-  border: 0; border-radius: 5px;
-  background: transparent; color: var(--ink);
-  font: 500 12px/1 var(--ui); cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center;
-  white-space: nowrap;
-}
-.zoom-action:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 8%, transparent); }
-.zoom-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.zoom-action:disabled { opacity: 0.35; cursor: default; }
-.zoom-sep {
-  width: 1px; height: 14px; margin: 0 2px;
-  background: var(--line); flex: none;
-}
 .zoom-value {
   min-width: 44px; text-align: center;
-  font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
+  font-size: var(--fs); font-weight: 600; font-variant-numeric: tabular-nums;
   color: var(--ink); user-select: none;
 }
 
+/* ---- the player's menu ---- */
+.menu {
+  position: fixed; inset: 72px 0 auto; margin: 0 auto;
+  width: min(252px, calc(100vw - 32px)); max-height: calc(100dvh - 100px); overflow: auto;
+  padding: 6px;
+  border: 0; border-radius: 14px;
+  background: var(--panel); color: var(--ink); box-shadow: var(--shadow);
+  font-size: var(--fs);
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* In and out the same way; it stays on top until it is out. */
+  .menu {
+    transform-origin: 50% 0;
+    transition: opacity 0.12s, transform 0.12s, display 0.12s allow-discrete, overlay 0.12s allow-discrete;
+    transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+  .menu:not(:popover-open) { opacity: 0; transform: scale(0.95); pointer-events: none; }
+  @starting-style { .menu:popover-open { opacity: 0; transform: scale(0.95); } }
+}
+/* Rows fade into the panel at an end that has more to scroll to. */
+.menu.long::before, .menu.long::after {
+  content: ""; position: sticky; z-index: 1; display: block; height: 150px; margin: 0 -6px;
+  /* Eased, so that it has no edge of its own. */
+  --p: var(--panel);
+  --fade: var(--p), color-mix(in srgb, var(--p) 80%, transparent) 15%, color-mix(in srgb, var(--p) 54%, transparent) 35%,
+    color-mix(in srgb, var(--p) 26%, transparent) 60%, color-mix(in srgb, var(--p) 8%, transparent) 82%, transparent;
+  pointer-events: none;
+}
+.menu.long::before {
+  top: -6px; margin-bottom: -150px; opacity: var(--above, 0);
+  background: linear-gradient(to bottom, var(--fade));
+}
+.menu.long::after {
+  bottom: -6px; margin-top: -150px; opacity: var(--below, 0);
+  background: linear-gradient(to top, var(--fade));
+}
+.submenu { --above: 0; --below: 0; inset: 0 auto auto 0; width: max-content; min-width: 150px; margin: 0; font-weight: 400; }
+.menu .zoom-step { width: 28px; height: 28px; }
+
+.menu-head { margin: 0; padding: 12px 12px 4px; color: var(--ink-2); }
+.menu-head:first-child { padding-top: 8px; }
+#zoom-custom { justify-content: space-between; min-height: 0; padding-top: 10px; padding-bottom: 8px; }
+.menu-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.menu .icon.chevron { flex: none; width: 20px; height: 20px; margin: 0 -7px 0 -11px; translate: 0 0.5px; color: var(--ink-2); }
+/* On the left, with its room kept in the rows that are not ticked. */
+.menu .icon.tick { flex: none; order: -1; margin: 0 -4px 0 -6px; visibility: hidden; }
+.menu [aria-pressed="true"] .icon.tick { visibility: visible; }
+.menu-item[aria-expanded="true"] { background: var(--fill); }
+/* One row is lit at a time: the one whose submenu is open. */
+.menu:has(> [aria-expanded="true"]) > .menu-item:hover:not([aria-expanded="true"], :active) { background: transparent; }
+.menu-item, .menu-row {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; min-height: 36px; padding: 0 10px 0 12px;
+  border: 0; border-radius: 8px; background: transparent; color: inherit;
+  transition: background-color 0.15s ease;
+  font: 500 var(--fs)/1.2 var(--ui); text-align: left;
+}
+.menu-item:hover { background: var(--fill); }
+.menu .menu-item:active:not(:disabled) { background: var(--fill-2); }
+.menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.menu-label { font-weight: 600; white-space: nowrap; }
+.menu-label { margin-right: auto; }
+/* Quieter than the submenus' values. */
+.menu kbd { flex: none; font: inherit; color: color-mix(in srgb, var(--ink-2) 40%, transparent); }
+/* The symbol stands a little apart from its letter; the space after the letter is taken back. */
+.menu.mac kbd, kbd.mac { letter-spacing: 3px; margin-right: -3px; }
+.menu-row .zoom-value { margin: 0 -4px; }
+.menu-note { margin: 0; padding: 4px 12px 8px; color: var(--ink-2); line-height: 1.35; font-variant-numeric: tabular-nums; }
+.menu-note:empty { display: none; }
+
 main { flex: 1; min-height: 0; position: relative; display: flex; }
 
+.welcome { animation: show-home 0.3s ease; }
+@keyframes show-home { from { opacity: 0; } }
+body.going-home :is(.bar, .viewer, .toast) { opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
+/* On the way out, over the player and where it was. */
+.welcome.leaving { position: fixed; inset: 0; z-index: 5; opacity: 0; pointer-events: none; animation: leave 0.25s ease; }
+@keyframes leave { from { opacity: 1; } }
 .welcome {
   flex: 1; overflow: auto;
-  padding: 20px 24px 56px;
-  display: flex; flex-direction: column; align-items: center; gap: 32px;
+  padding: 28px;
+  display: flex; flex-direction: column; gap: 28px;
 }
-.welcome-top {
-  width: min(960px, 100%);
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-}
-.welcome-brand {
-  display: inline-flex; align-items: center; gap: 9px;
-  font-weight: 600; font-size: 14px; letter-spacing: -0.01em;
-}
-.welcome-auth { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.account-user:empty { display: none; }
 
 .drop {
-  width: min(560px, 100%);
+  /* The whole window is the place to drop a file. */
+  flex: 1 0 auto; min-height: 440px;
+  justify-content: center;
   padding: 36px 32px 30px;
-  border: 1.5px dashed color-mix(in srgb, var(--ink) 28%, transparent);
+  position: relative;
   border-radius: 16px;
+  transition: background-color 0.14s ease;
   display: flex; flex-direction: column; align-items: center; gap: 11px;
   text-align: center;
 }
-.drop h1 { font-size: 22px; line-height: 1.25; margin: 6px 0 0; letter-spacing: -0.01em; }
+/* Filled only while a file is held over the window. */
+.drop.dropping { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+/* Drawn, since a CSS border's dashes cannot be sized. */
+.drop-line { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.drop-line rect {
+  x: 1px; y: 1px; width: calc(100% - 2px); height: calc(100% - 2px); rx: 15px;
+  transition: stroke 0.14s ease;
+  fill: none; stroke: color-mix(in srgb, var(--ink) 16%, transparent);
+  stroke-width: 2px; stroke-dasharray: 6 7; stroke-linecap: round;
+}
+.drop.dropping .drop-line rect { stroke: var(--accent); stroke-dasharray: none; }
 .drop p { margin: 0; color: var(--ink-2); max-width: 42ch; }
-.drop .btn { margin-top: 8px; }
-.drop code { font: 13px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
+.drop p:not(.status) { font-size: var(--fs-sub); }
+.drop-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 20px; }
+.link-form { margin-top: 18px; } /* a field needs a little more than text, which has room of its own above it */
+.link-form .status { margin-top: 10px; }
+.drop code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: inherit; color: var(--ink); }
 .status { min-height: 1.45em; margin: 0; }
 .status.error { color: var(--danger); }
 .status.ok { color: var(--ok); }
 
-.samples { width: min(960px, 100%); }
-.samples h2 { font-size: 13px; font-weight: 600; color: var(--ink-2); margin: 0 0 12px; text-align: center; }
-.sample-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
-.sample {
-  font: inherit; color: var(--ink); text-align: left;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-  padding: 7px 10px; cursor: pointer;
-  display: flex; flex-direction: column;
-}
-.sample:hover { border-color: var(--accent); }
-.sample small { color: var(--ink-2); font-size: 11px; }
+.samples { width: min(960px, 100%); align-self: center; padding-top: 20px; }
+.samples h2 { font-size: var(--fs-sub); font-weight: 600; color: var(--ink-2); margin: 0 0 12px; text-align: center; }
 
 /* ---- your prototypes (rich cards) ---- */
 .account-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .account-head h2 {
   display: inline-flex; align-items: center; gap: 8px;
   margin: 0; text-align: left;
-  font-size: 15px; font-weight: 600; color: var(--ink);
+  font-size: var(--fs-sub); font-weight: 600; color: var(--ink);
 }
 .count-badge {
   display: inline-flex; align-items: center; justify-content: center;
@@ -235,10 +281,10 @@ main { flex: 1; min-height: 0; position: relative; display: flex; }
   border-radius: 999px;
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   color: var(--ink-2);
-  font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+  font-size: var(--fs); font-weight: 600; font-variant-numeric: tabular-nums;
 }
 .account-user {
-  color: var(--ink-2); font-size: 13px;
+  color: var(--ink-2); font-size: var(--fs);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   max-width: 240px;
 }
@@ -253,13 +299,13 @@ main { flex: 1; min-height: 0; position: relative; display: flex; }
   position: relative;
   display: flex; flex-direction: column;
   background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  border: 0;
+  border-radius: 20px;
   overflow: hidden;
   box-shadow: var(--card-shadow);
-  transition: border-color 0.14s ease, transform 0.14s ease;
+  transition: background-color 0.14s ease, transform 0.14s ease, scale 0.45s var(--bounce);
 }
-.proto-card:hover { border-color: color-mix(in srgb, var(--accent) 65%, var(--line)); }
+.proto-card:hover { background: color-mix(in srgb, var(--ink) 5%, var(--panel)); }
 @media (prefers-reduced-motion: no-preference) {
   .proto-card:hover { transform: translateY(-2px); }
 }
@@ -267,7 +313,7 @@ main { flex: 1; min-height: 0; position: relative; display: flex; }
   display: flex; flex-direction: column; flex: 1;
   width: 100%; padding: 0; margin: 0;
   border: 0; background: none; color: inherit; font: inherit;
-  text-align: left; cursor: pointer;
+  text-align: left;
 }
 .proto-thumb {
   position: relative;
@@ -277,7 +323,6 @@ main { flex: 1; min-height: 0; position: relative; display: flex; }
     var(--surface);
   display: flex; align-items: center; justify-content: center;
   padding: 12px;
-  border-bottom: 1px solid var(--line);
   overflow: hidden;
 }
 .proto-thumb img {
@@ -293,9 +338,8 @@ main { flex: 1; min-height: 0; position: relative; display: flex; }
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
   width: 68px; height: 108px;
   border-radius: 12px;
-  border: 1.5px solid color-mix(in srgb, var(--ink) 18%, transparent);
   background: color-mix(in srgb, var(--panel) 75%, transparent);
-  color: var(--ink-2); font-size: 11px;
+  color: var(--ink-2); font-size: var(--fs);
 }
 .proto-thumb.computer .proto-thumb-fallback,
 .proto-thumb.window .proto-thumb-fallback,
@@ -309,13 +353,13 @@ main { flex: 1; min-height: 0; position: relative; display: flex; }
   flex: 1;
 }
 .proto-title {
-  font-weight: 600; font-size: 14px; line-height: 1.3;
+  font-weight: 600; font-size: var(--fs); line-height: 1.3;
   color: var(--ink);
   display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
   padding-right: 48px;
 }
 .proto-device {
-  font-size: 12px; color: var(--ink-2);
+  font-size: var(--fs); color: var(--ink-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -324,7 +368,7 @@ main { flex: 1; min-height: 0; position: relative; display: flex; }
   margin-top: 2px;
 }
 .proto-pill {
-  font-size: 11px; line-height: 1.2;
+  font-size: var(--fs); line-height: 1.2;
   padding: 2px 7px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--ink) 6%, transparent);
@@ -337,7 +381,7 @@ main { flex: 1; min-height: 0; position: relative; display: flex; }
   font-weight: 500;
 }
 .proto-date {
-  font-size: 11px; color: var(--ink-2);
+  font-size: var(--fs); color: var(--ink-2);
   margin-top: auto; padding-top: 4px;
 }
 .proto-actions {
@@ -345,35 +389,41 @@ main { flex: 1; min-height: 0; position: relative; display: flex; }
   display: flex; align-items: center; gap: 4px;
 }
 .card-action {
-  height: 26px; min-width: 26px; padding: 0 7px;
-  border: 1px solid var(--line); border-radius: 7px;
   background: color-mix(in srgb, var(--panel) 92%, transparent);
   backdrop-filter: blur(6px);
-  color: var(--ink-2); font: 500 11px/1 var(--ui);
-  cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center;
   opacity: 0;
-  transition: opacity 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  transition: opacity 0.12s ease, color 0.12s ease, scale 0.45s var(--bounce);
 }
 .proto-card:hover .card-action,
 .proto-card:focus-within .card-action,
 .card-action.armed,
 .card-action.copied { opacity: 1; }
 @media (hover: none) { .card-action { opacity: 1; } }
-.card-action:hover { border-color: var(--accent); color: var(--ink); }
-.card-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.card-action.armed { border-color: var(--danger); color: var(--danger); background: var(--panel); }
-.card-action.copied { border-color: var(--ok); color: var(--ok); background: var(--panel); }
+.card-action:hover:not(:disabled) { background: var(--panel); }
+.card-action.armed { color: var(--danger); background: var(--panel); }
+.card-action.copied { color: var(--ok); background: var(--panel); }
 
-.viewer { flex: 1; min-width: 0; display: flex; }
+.viewer { flex: 1; min-width: 0; display: flex; position: relative; }
+/* Until there is something to play: a spinner, after a moment, and then a fade. */
+.viewer .fit { transition: opacity 0.4s ease; }
+.viewer.loading .fit { opacity: 0; transition: none; }
+.spinner { display: none; }
+.viewer.loading .spinner {
+  display: block; position: absolute; left: 50%; top: 50%;
+  width: 28px; height: 28px; margin: calc(-14px - var(--height, 64px) / 2) 0 0 -14px;
+  border: 3px solid var(--fill-2); border-top-color: var(--ink-2); border-radius: 50%;
+  opacity: 0; animation: spin 0.8s linear infinite, show 0.2s ease 0.6s forwards;
+}
+@keyframes spin { to { rotate: 1turn; } }
 .fit { flex: 1; min-width: 0; position: relative; overflow: hidden; }
 .fit.actual { overflow: auto; }
+/* Keeps the gap past the device's far edges when it is scrolled to its end. */
+.scroll-room { position: absolute; left: 0; top: 0; width: 1px; height: 1px; visibility: hidden; }
 .screen {
   position: absolute; left: 0; top: 0;
   transform-origin: 0 0;
   overflow: hidden;
   background: #000;
-  box-shadow: var(--shadow);
   outline: none;
   touch-action: none;
   user-select: none; -webkit-user-select: none;
@@ -386,16 +436,31 @@ main { flex: 1; min-height: 0; position: relative; display: flex; }
   position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%);
   max-width: min(560px, calc(100% - 32px));
   background: var(--panel); color: var(--ink);
-  border: 1px solid var(--line); border-radius: 10px;
+  border: 0; border-radius: 999px;
   box-shadow: var(--shadow);
-  padding: 9px 12px;
+  padding: 10px 16px;
   display: flex; align-items: center; gap: 10px;
-  font-size: 13px;
+  font-size: var(--fs);
   z-index: 30;
 }
+/* What brings the header back. */
+.header-toast {
+  top: 20px; bottom: auto; padding: 12px 6px;
+  transform: none; translate: -50% 0; /* so that it scales from its own middle */
+  opacity: 0; visibility: hidden; scale: 0.85;
+  transition: opacity 0.15s ease, scale 0.15s ease, visibility 0.15s;
+}
+/* It comes a beat after the header has gone. */
+.header-toast.on {
+  opacity: 1; visibility: visible; scale: 1;
+  transition: opacity 0.2s ease 0.45s, scale 0.45s var(--bounce) 0.45s, visibility 0s 0.45s;
+}
+@media (prefers-reduced-motion: reduce) { .header-toast, .header-toast.on { scale: 1; } }
+#header-hidden { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 14px; white-space: nowrap; }
+#header-hidden span { color: var(--ink-2); }
+.header-toast kbd { font: inherit; }
 .toast a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
 .toast span { overflow-wrap: anywhere; }
-.toast button { font: inherit; color: var(--ink-2); background: none; border: 0; cursor: pointer; padding: 2px 4px; }
 
 .overlay {
   position: absolute; inset: 0; z-index: 10;
@@ -403,9 +468,45 @@ main { flex: 1; min-height: 0; position: relative; display: flex; }
   display: flex; align-items: center; justify-content: center;
   pointer-events: none;
 }
-.overlay-card { border: 2px dashed var(--accent); color: var(--accent); border-radius: 16px; padding: 28px 44px; font-size: 18px; font-weight: 600; }
+.overlay-card {
+  display: flex; flex-direction: column; align-items: center; gap: 11px;
+  padding: 32px 48px; border-radius: 28px;
+  background: var(--panel); color: var(--ink); box-shadow: var(--shadow);
+  font-size: var(--fs-title); font-weight: 600;
+}
 
 /* ---- prototype layers (see src/renderer.js) ---- */
+.fit.touch.touching, .fit.touch .screen { cursor: none; }
+/* A device's frame: one image under the screen, and one (its glass) over it. */
+.device-frame {
+  position: absolute; left: 0; top: 0; max-width: none;
+  transform-origin: 0 0;
+  pointer-events: none; user-select: none; -webkit-user-select: none;
+}
+#frame-over { z-index: 1; }
+/* The hand: behind the device, or in front for those that are held by the edges. */
+.hand-box { position: absolute; left: 0; top: 0; overflow: hidden; pointer-events: none; }
+.hand-box.front { z-index: 2; }
+.bezel { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #000; pointer-events: none; }
+.hand { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; user-select: none; -webkit-user-select: none; }
+/* Origami's touch point: a ring that follows the pointer, and fills when it presses. */
+.touch-cursor {
+  position: fixed; left: 0; top: 0; z-index: 3;
+  width: 68px; height: 68px; margin: -34px 0 0 -34px;
+  transform: translate(var(--x, 0), var(--y, 0)) scale(var(--scale, 1));
+  background: url(assets/cursor/touch.webp) center / contain no-repeat;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease-out;
+}
+.touch-cursor::before {
+  content: ''; position: absolute; inset: 0;
+  background: url(assets/cursor/touch-fill.webp) center / contain no-repeat;
+  opacity: 0.7;
+}
+.touch-cursor.on { opacity: 0.7; }
+.touch-cursor.down { opacity: 0.95; }
+.touch-cursor.down::before { opacity: 0.95; }
 .og-l { position: absolute; left: 0; top: 0; pointer-events: none; }
 /* z-index 0: sublayers with a negative depth stay above their parent's fill. */
 .og-c { position: absolute; inset: 0; z-index: 0; }
@@ -414,6 +515,9 @@ main { flex: 1; min-height: 0; position: relative; display: flex; }
 .og-mask { position: absolute; inset: 0; min-width: 1px; min-height: 1px; pointer-events: none; }
 .og-mask-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 .og-video { position: absolute; inset: 0; width: 100%; height: 100%; }
+.og-blur { position: absolute; pointer-events: none; }
+/* Takes the keys typed into a prototype's text field; never seen. */
+.og-typing { position: fixed; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; font-size: 16px; pointer-events: none; }
 .og-text-holder { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .og-text {
   flex: none;
@@ -438,97 +542,66 @@ dialog::backdrop {
 }
 .dialog {
   width: min(520px, calc(100vw - 32px));
-  padding: 20px 22px 22px;
-  border: 1px solid var(--line); border-radius: 14px;
+  padding: 28px;
+  border: 0; border-radius: 28px;
   background: var(--panel); color: var(--ink);
   box-shadow: var(--shadow);
 }
+/* What is behind dims first, and the dialog follows a moment later; on the way out
+   the dialog goes first. Both stay on top until both are out. */
+.dialog, .dialog::backdrop {
+  opacity: 0;
+  transition: opacity 0.18s ease, scale 0.18s ease, display 0.24s allow-discrete, overlay 0.24s allow-discrete;
+}
+.dialog { scale: 0.94; }
+.dialog[open] { scale: 1; transition-delay: 0.06s, 0.06s, 0s, 0s; }
+.dialog:not([open])::backdrop { transition-delay: 0.06s, 0s, 0s, 0s; }
+.dialog[open], .dialog[open]::backdrop { opacity: 1; }
+.dialog:not([open]) { pointer-events: none; }
+@starting-style { .dialog[open], .dialog[open]::backdrop { opacity: 0; } .dialog[open] { scale: 0.94; } }
+@media (prefers-reduced-motion: reduce) { .dialog, .dialog::backdrop { transition: none; } }
 .auth-dialog { width: min(410px, calc(100vw - 32px)); }
-.dialog-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.dialog-title { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.3; }
-.dialog .x { border: 0; background: none; color: var(--ink-2); font: inherit; cursor: pointer; padding: 4px 7px; border-radius: 6px; }
-.dialog .x:hover { background: var(--line); color: var(--ink); }
-.dialog .x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.dialog label { display: block; margin: 12px 0 4px; color: var(--ink-2); font-size: 12px; font-weight: 500; }
-.embed-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0 4px; }
-.embed-head label { margin: 0; }
-.copy-row { display: flex; gap: 6px; align-items: flex-start; }
-.copy-row input, .copy-row textarea {
-  flex: 1; min-width: 0; padding: 7px 9px;
-  border: 1px solid var(--line); border-radius: 8px;
-  background: var(--bg); color: var(--ink);
-  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
-  resize: none;
+.dialog-head { display: flex; align-items: center; justify-content: space-between; margin: -10px 0 15px; }
+/* A bare cross, level with the title's capitals and its edge on the dialog's margin. */
+.dialog .x, .dialog .x:hover:not(:disabled) { margin-right: -11px; background: none; }
+.dialog .x { color: var(--ink-2); }
+.dialog .x:hover { color: var(--ink); }
+@media (prefers-reduced-motion: no-preference) { .dialog .x:active:not(:disabled) { scale: 0.75; } }
+.dialog .x .icon { flex: none; width: 32px; height: 32px; stroke-width: 1.6; }
+.dialog-title { margin: 0; font-size: var(--fs-title); font-weight: 600; line-height: 1.3; text-box: trim-both cap alphabetic; }
+.dialog label { display: block; margin: 12px 0 4px; color: var(--ink-2); font-size: var(--fs); font-weight: 500; }
+.copy-row { display: flex; gap: 12px; align-items: flex-start; }
+.copy-row input {
+  flex: 1; min-width: 0; height: 36px; padding: 0 16px;
+  border: 0; border-radius: 999px;
+  background: var(--fill); color: var(--ink);
+  font: var(--fs)/1.45 var(--ui); text-overflow: ellipsis;
 }
+.dialog-title:focus { outline: none; }
+#share-links label { margin-top: 20px; margin-bottom: 8px; }
+#share-links label:first-child { margin-top: 0; }
+#share-local > p { margin: -8px 0 0; color: var(--ink-2); line-height: 1.45; }
 
-.auth-sub { margin: 0 0 16px; color: var(--ink-2); font-size: 13px; }
-.google-btn {
-  width: 100%;
-  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
-  padding: 9px 14px;
-  font-weight: 500;
-  background: var(--bg);
-}
-.auth-divider {
-  display: flex; align-items: center; gap: 10px;
-  margin: 14px 0 6px;
-  color: var(--ink-2); font-size: 12px;
-}
-.auth-divider::before, .auth-divider::after {
-  content: ""; flex: 1; height: 1px; background: var(--line);
-}
-.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
-.field label { margin: 0; font-size: 12px; color: var(--ink-2); }
-.field .opt { font-weight: 400; opacity: 0.75; }
-.field-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.field input {
-  width: 100%;
-  font: inherit; font-size: max(1rem, 14px);
-  padding: 8px 11px;
-  min-height: 40px;
-  border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
-  border-radius: 8px;
-  background: var(--bg); color: var(--ink);
-}
-.field input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
-.field input:user-invalid { border-color: var(--danger); }
-.password-wrap { position: relative; display: flex; align-items: center; }
-.password-wrap input { padding-right: 58px; }
-.pw-toggle {
-  position: absolute; right: 6px;
-  border: 0; background: transparent;
-  color: var(--ink-2); font: 500 12px/1 var(--ui);
-  padding: 6px 8px; border-radius: 6px; cursor: pointer;
-}
-.pw-toggle:hover { background: var(--line); color: var(--ink); }
-.pw-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.field-hint { font-size: 11px; color: var(--ink-2); }
-.auth-status { font-size: 13px; margin: 4px 0 10px; }
-.auth-submit { width: 100%; padding: 9px 14px; font-size: 14px; }
-.auth-switch {
-  margin-top: 14px; padding-top: 12px;
-  border-top: 1px solid var(--line);
-  display: flex; align-items: center; justify-content: center; gap: 6px;
-  font-size: 13px; color: var(--ink-2);
-}
-.link-btn {
-  border: 0; background: none; padding: 0;
-  color: var(--accent); font: 500 12px/1.3 var(--ui);
-  cursor: pointer;
-}
-.auth-switch .link-btn { font-size: 13px; }
-.link-btn:hover { text-decoration: underline; }
-.link-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.auth-sub { margin: 0 0 16px; color: var(--ink-2); font-size: var(--fs-sub); }
+.google-btn { width: 100%; gap: 9px; }
+.auth-dialog .status:not(:empty) { margin-top: 12px; }
+.dialog .status:empty { display: none; }
+/* The check that says it is copied. */
+.copied .icon { margin: 0 auto; stroke-width: 2.2; }
+[data-copy] { flex: none; }
 
 @media (max-width: 720px) {
-  .meta, .brand-back, .bar-sep { display: none; }
-  .btn { padding: 5px 8px; }
+  .bar { padding: 16px 16px 0; }
+  .menu:not(.submenu) { top: 58px; }
+  .welcome { padding: 16px; gap: 16px; }
   .proto-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 }
 
 /* ---- embedded (?embed): the prototype alone, filling the frame ---- */
 body.embed { background: transparent; }
-body.embed .bar, body.embed .samples, body.embed .overlay, body.embed .welcome-top { display: none !important; }
+body.embed .bar, body.embed .samples, body.embed .overlay { display: none !important; }
 body.embed .drop { border: 0; background: none; box-shadow: none; }
 body.embed .drop > :not(.status) { display: none; }
-body.embed .screen { box-shadow: none; }
+
+/* Focus is ringed only while tabbing (see main.js). */
+:root:not(.tabbing) :focus-visible { outline: none !important; }

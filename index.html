@@ -4,174 +4,193 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Origami Player</title>
+<link rel="icon" type="image/png" href="assets/logo.png">
+<link rel="apple-touch-icon" href="assets/logo.png">
+<script>
+  // Light, dark or as the system is: settled before anything is drawn. An embed
+  // always goes with the system.
+  {
+    const root = document.documentElement, dark = matchMedia('(prefers-color-scheme: dark)');
+    let choice = 'system';
+    try { choice = JSON.parse(localStorage.getItem('origami-player.appearance')) || choice; } catch {}
+    if (new URLSearchParams(location.search).has('embed')) choice = 'system';
+    window.setAppearance = name => {
+      root.dataset.appearance = choice = name;
+      root.classList.toggle('dark', name === 'dark' || (name !== 'light' && dark.matches));
+    };
+    setAppearance(choice);
+    dark.addEventListener('change', () => setAppearance(choice));
+  }
+</script>
 <link rel="stylesheet" href="style.css">
+<script>
+  // Until the app is in, keep a dropped file for it instead of letting the browser take it.
+  window.__earlyDrop = { file: null, ready: false };
+  for (const type of ['dragover', 'drop']) addEventListener(type, ev => {
+    if (__earlyDrop.ready || !ev.dataTransfer || !ev.dataTransfer.types.includes('Files')) return;
+    ev.preventDefault();
+    if (type === 'drop') __earlyDrop.file = ev.dataTransfer.files[0] || null;
+  }, true);
+</script>
 </head>
 <body>
 <header class="bar" id="bar" hidden>
   <div class="bar-left">
-    <button type="button" class="brand-btn" id="home-btn" title="Back to prototypes">
-      <span class="mark" aria-hidden="true"></span>
-      <span class="brand-back">Prototypes</span>
-    </button>
-    <span class="bar-sep" aria-hidden="true">/</span>
-    <span class="doc" id="doc-name"></span>
-    <span class="meta" id="doc-meta"></span>
-    <button type="button" class="save-pill" id="save-pill" hidden></button>
+    <button type="button" class="btn icon-btn" id="home-btn" aria-label="Back"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg></button>
   </div>
-  <div class="bar-right">
-    <button type="button" class="btn" id="restart" title="Restart (R)">Restart</button>
-    <button type="button" class="btn" id="pause" title="Pause (Space)">Pause</button>
-    <button type="button" class="btn" id="mute" title="Mute (M)">Mute</button>
-    <div class="zoom-control" id="zoom-control">
-      <button type="button" class="btn" id="fit" title="Toggle actual size / fit (F)">Zoom</button>
-      <div class="zoom-popover" id="zoom-popover" role="group" aria-label="Zoom level">
-        <div class="zoom-stepper">
-          <button type="button" class="zoom-action" id="zoom-reset" title="Reset zoom to 100%" aria-label="Reset zoom to 100%">Reset</button>
-          <span class="zoom-sep" aria-hidden="true"></span>
-          <button type="button" class="zoom-step" id="zoom-out" aria-label="Zoom out">−</button>
+  <div class="bar-file">
+    <h1 class="doc"><button type="button" class="doc-btn" id="menu-btn" popovertarget="menu"><img class="doc-icon" src="assets/file.png" draggable="false" alt=""><span id="doc-name"></span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9.5 5 5 5-5"/></svg></button></h1>
+    <div class="menu" id="menu" popover role="group" aria-label="Player Menu">
+      <button type="button" class="menu-item" id="restart"><span class="menu-label">Restart</span><kbd>R</kbd></button>
+      <button type="button" class="menu-item" id="mute" aria-pressed="false"><span class="menu-label">Mute</span><kbd>M</kbd></button>
+      <button type="button" class="menu-item" id="device-frame"><span class="menu-label">Show Device Frame</span><kbd>D</kbd></button>
+      <button type="button" class="menu-item" id="device-row" data-submenu="device-menu" aria-haspopup="true" aria-expanded="false"><span class="menu-label">Device</span><span class="menu-value" id="device-now"></span><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 7 5 5-5 5"/></svg></button>
+      <button type="button" class="menu-item" id="color-row" data-submenu="color-menu" aria-haspopup="true" aria-expanded="false"><span class="menu-label">Color</span><span class="menu-value" id="color-now"></span><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 7 5 5-5 5"/></svg></button>
+      <p class="menu-note" id="device-note" hidden></p>
+      <button type="button" class="menu-item" id="toggle-hand"><span class="menu-label">Show Hand</span><kbd>H</kbd></button>
+      <button type="button" class="menu-item" id="hand-row" data-submenu="hand-menu" aria-haspopup="true" aria-expanded="false"><span class="menu-label">Hand</span><span class="menu-value" id="hand-now"></span><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 7 5 5-5 5"/></svg></button>
+      <button type="button" class="menu-item" id="flip-hand"><span class="menu-label">Flip Hand</span></button>
+      <button type="button" class="menu-item" data-submenu="zoom-menu" aria-haspopup="true" aria-expanded="false"><span class="menu-label">Zoom</span><span class="menu-value" id="zoom-now">Fit</span><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 7 5 5-5 5"/></svg></button>
+      <button type="button" class="menu-item" id="time-row" data-submenu="time-menu" aria-haspopup="true" aria-expanded="false" hidden><span class="menu-label">Time</span><span class="menu-value" id="time-now"></span><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 7 5 5-5 5"/></svg></button>
+      <button type="button" class="menu-item" data-submenu="appearance-menu" aria-haspopup="true" aria-expanded="false"><span class="menu-label">Appearance</span><span class="menu-value" id="appearance-now">System</span><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 7 5 5-5 5"/></svg></button>
+      <div class="menu submenu" id="zoom-menu" popover role="group" aria-label="Zoom">
+        <div id="zoom-modes">
+          <button type="button" class="menu-item" data-zoom="fit" aria-pressed="true"><span class="menu-label">Fit</span><svg class="icon tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12.500 4 4 8-9"/></svg></button>
+          <button type="button" class="menu-item" data-zoom="actual" aria-pressed="false"><span class="menu-label">Actual</span><svg class="icon tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12.500 4 4 8-9"/></svg></button>
+          <button type="button" class="menu-item" data-zoom="custom" aria-pressed="false"><span class="menu-label">Custom</span><svg class="icon tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12.500 4 4 8-9"/></svg></button>
+        </div>
+        <div class="menu-row" id="zoom-custom" hidden>
+          <button type="button" class="zoom-step" id="zoom-out" aria-label="Zoom Out"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
           <span class="zoom-value" id="zoom-value" aria-live="polite">100%</span>
-          <button type="button" class="zoom-step" id="zoom-in" aria-label="Zoom in">+</button>
-          <span class="zoom-sep" aria-hidden="true"></span>
-          <button type="button" class="zoom-action" id="zoom-fit" title="Fit to window" aria-label="Fit to window">Fit</button>
+          <button type="button" class="zoom-step" id="zoom-in" aria-label="Zoom In"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/><path d="M12 6v12"/></svg></button>
         </div>
       </div>
+      <div class="menu submenu" id="appearance-menu" popover role="group" aria-label="Appearance">
+        <button type="button" class="menu-item" data-value="light" aria-pressed="false"><span class="menu-label">Light</span><svg class="icon tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12.500 4 4 8-9"/></svg></button>
+        <button type="button" class="menu-item" data-value="dark" aria-pressed="false"><span class="menu-label">Dark</span><svg class="icon tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12.500 4 4 8-9"/></svg></button>
+        <button type="button" class="menu-item" data-value="system" aria-pressed="false"><span class="menu-label">System</span><svg class="icon tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12.500 4 4 8-9"/></svg></button>
+      </div>
+      <div class="menu submenu" id="time-menu" popover role="group" aria-label="Time">
+        <button type="button" class="menu-item" data-value="default" aria-pressed="true"><span class="menu-label">Default</span><span class="menu-value menu-hint">9:41</span><svg class="icon tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12.500 4 4 8-9"/></svg></button>
+        <button type="button" class="menu-item" data-value="current" aria-pressed="false"><span class="menu-label">Current Time</span><span class="menu-value menu-hint" id="time-current"></span><svg class="icon tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12.500 4 4 8-9"/></svg></button>
+      </div>
+      <div class="menu submenu" id="device-menu" popover role="group" aria-label="Device"></div>
+      <div class="menu submenu" id="color-menu" popover role="group" aria-label="Color"></div>
+      <div class="menu submenu" id="hand-menu" popover role="group" aria-label="Hand"></div>
     </div>
-    <button type="button" class="btn" id="share-open" title="Link and embed code">Share</button>
-    <button type="button" class="btn primary" id="open">Open…</button>
-    <button type="button" class="btn account-pill" id="bar-account" hidden></button>
+  </div>
+  <div class="bar-right">
+    <button type="button" class="btn" id="share-open">Share</button>
   </div>
 </header>
 
 <main id="main">
   <section class="welcome" id="welcome">
-    <div class="welcome-top" id="welcome-top" hidden>
-      <div class="welcome-brand">
-        <span class="mark" aria-hidden="true"></span>
-        <span>Origami Player</span>
-      </div>
-      <div class="welcome-auth">
-        <span class="account-user" id="account-user"></span>
-        <button type="button" class="btn" id="sign">Sign in</button>
-      </div>
-    </div>
-
     <div class="drop" id="drop">
-      <span class="mark big" aria-hidden="true"></span>
-      <h1>Play an Origami prototype</h1>
-      <p>Drop an <code>.origami</code> file here. It runs in this tab, on your computer. <span id="privacy">Nothing is uploaded.</span></p>
-      <button type="button" class="btn primary large" id="choose">Choose a file</button>
+      <svg class="drop-line" aria-hidden="true"><rect/></svg>
+      <img class="file-icon" src="assets/file.png" draggable="false" width="96" height="96" alt="">
+      <p>Drop a .origami file here</p>
+      <div class="drop-actions">
+        <button type="button" class="btn primary" id="choose">Choose File</button>
+        <button type="button" class="btn" id="link-open">Open Link</button>
+      </div>
       <p class="status" id="status" role="status"></p>
     </div>
 
     <div class="samples account" id="account" hidden>
       <div class="account-head">
-        <h2>Your prototypes <span class="count-badge" id="mine-count" hidden></span></h2>
+        <h2>Your Saved Links <span class="count-badge" id="mine-count" hidden></span></h2>
+        <span class="account-user" id="account-user"></span>
+        <button type="button" class="btn" id="sign" hidden>Sign Out</button>
       </div>
-      <p class="note" id="mine-note">Sign in to automatically save prototypes to your account and get shareable links.</p>
+      <p class="note" id="mine-note"></p>
       <div class="proto-grid" id="mine"></div>
     </div>
 
-    <div class="samples" id="samples" hidden>
-      <h2 id="samples-heading">Or try an example</h2>
-      <div class="sample-list" id="sample-list"></div>
-    </div>
   </section>
 
   <section class="viewer" id="viewer" hidden>
+    <div class="spinner" role="status" aria-label="Loading"></div>
     <div class="fit" id="fit-box">
+      <div class="hand-box" id="hand-box" aria-hidden="true" hidden><img class="hand" decoding="sync" id="hand" alt=""></div>
+      <div class="bezel" id="bezel" aria-hidden="true" hidden></div>
+      <img class="device-frame" decoding="sync" id="frame-under" alt="" hidden>
       <div class="screen" id="screen" tabindex="0" aria-label="Prototype"></div>
+      <img class="device-frame" decoding="sync" id="frame-over" alt="" hidden>
+      <div class="scroll-room" id="scroll-room" aria-hidden="true"></div>
+      <div class="touch-cursor" id="touch-cursor" aria-hidden="true"></div>
     </div>
   </section>
   <div class="toast" id="toast" hidden></div>
-  <div class="overlay" id="overlay" hidden><div class="overlay-card">Drop to play</div></div>
+  <div class="toast header-toast" id="header-toast">
+    <p id="header-hidden">Header Hidden<span id="header-toast-how"></span></p>
+  </div>
+  <div class="overlay" id="overlay" hidden><div class="overlay-card"><img class="file-icon" src="assets/file.png" draggable="false" width="96" height="96" alt="">Drop to Play</div></div>
 </main>
 
 <dialog class="dialog auth-dialog" id="auth-dialog" closedby="any" aria-labelledby="auth-title">
   <div class="dialog-head">
-    <h1 id="auth-title" class="dialog-title">Sign in</h1>
-    <button type="button" class="x" id="auth-close" aria-label="Close">✕</button>
+    <h1 id="auth-title" class="dialog-title">Sign In</h1>
+    <button type="button" class="x" id="auth-close" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10"/><path d="M17 7 7 17"/></svg></button>
   </div>
-  <p class="auth-sub" id="auth-sub">Sign in to save your Origami prototypes and access them anywhere.</p>
+  <p class="auth-sub" id="auth-sub">Sign in to keep links to your Origami prototypes and open them anywhere.</p>
 
-  <div id="auth-google-wrap">
-    <button type="button" class="btn google-btn" id="auth-google">
-      <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true">
-        <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/>
-        <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.71H.96v2.33A9 9 0 0 0 9 18z"/>
-        <path fill="#FBBC05" d="M3.97 10.71a5.41 5.41 0 0 1 0-3.42V4.96H.96a9 9 0 0 0 0 8.08l3.01-2.33z"/>
-        <path fill="#EA4335" d="M9 3.58c1.32 0 2.51.45 3.44 1.35l2.58-2.59C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.96l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/>
-      </svg>
-      <span>Continue with Google</span>
-    </button>
-    <div class="auth-divider" aria-hidden="true"><span>or</span></div>
+  <button type="button" class="btn primary google-btn" id="auth-google" autofocus>
+    <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true">
+      <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/>
+      <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.71H.96v2.33A9 9 0 0 0 9 18z"/>
+      <path fill="#FBBC05" d="M3.97 10.71a5.41 5.41 0 0 1 0-3.42V4.96H.96a9 9 0 0 0 0 8.08l3.01-2.33z"/>
+      <path fill="#EA4335" d="M9 3.58c1.32 0 2.51.45 3.44 1.35l2.58-2.59C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.96l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/>
+    </svg>
+    <span>Continue with Google</span>
+  </button>
+  <p class="status" id="auth-status" role="status"></p>
+</dialog>
+
+<dialog class="dialog" id="link-dialog" closedby="any" aria-labelledby="link-title">
+  <div class="dialog-head">
+    <h1 id="link-title" class="dialog-title">Open Link</h1>
+    <button type="button" class="x" id="link-close" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10"/><path d="M17 7 7 17"/></svg></button>
   </div>
-
-  <form id="auth-form" method="post" novalidate>
-    <div class="field" id="auth-name-field" hidden>
-      <label for="auth-name">Name <span class="opt">(optional)</span></label>
-      <input id="auth-name" name="name" type="text" autocomplete="name" enterkeyhint="next" disabled>
+  <form class="link-form" id="link-form" novalidate>
+    <div class="copy-row">
+      <input id="link-url" aria-label="Link to a Prototype" type="url" inputmode="url" placeholder="https://example.com/prototype.origami" autocomplete="off" spellcheck="false" autofocus>
+      <button type="submit" class="btn primary" id="link-submit">Open</button>
     </div>
-
-    <div class="field">
-      <label for="auth-email">Email</label>
-      <input id="auth-email" name="email" type="email" autocomplete="username" spellcheck="false" autocorrect="off" autocapitalize="none" enterkeyhint="next" required autofocus>
-    </div>
-
-    <div class="field" id="auth-password-field">
-      <div class="field-label-row">
-        <label for="auth-password">Password</label>
-        <button type="button" class="link-btn" id="auth-forgot">Forgot password?</button>
-      </div>
-      <div class="password-wrap">
-        <input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="6" enterkeyhint="done" required>
-        <button type="button" class="pw-toggle" id="auth-pw-toggle" aria-pressed="false" aria-label="Show password">Show</button>
-      </div>
-      <span class="field-hint" id="auth-pw-hint" hidden>At least 6 characters.</span>
-    </div>
-
-    <p class="status auth-status" id="auth-status" role="status"></p>
-    <button type="submit" class="btn primary auth-submit" id="auth-submit">Sign in</button>
+    <p class="status" id="link-status" role="status"></p>
   </form>
-
-  <div class="auth-switch" id="auth-switch">
-    <span id="auth-switch-text">Don’t have an account?</span>
-    <button type="button" class="link-btn" id="auth-switch-btn">Create account</button>
-  </div>
 </dialog>
 
 <dialog class="dialog" id="share" closedby="any" aria-labelledby="share-title">
   <div class="dialog-head">
-    <h1 id="share-title" class="dialog-title">Share</h1>
-    <button type="button" class="x" id="share-close" aria-label="Close">✕</button>
+    <h1 id="share-title" class="dialog-title" tabindex="-1" autofocus>Share</h1>
+    <button type="button" class="x" id="share-close" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10"/><path d="M17 7 7 17"/></svg></button>
   </div>
   <div id="share-local" hidden>
-    <p id="share-local-text"></p>
-    <button type="button" class="btn primary" id="share-save">Save and get a link</button>
-    <p class="status" id="share-status" role="status"></p>
+    <p>This file is only on your computer. To share it, paste a public link.</p>
+    <form class="link-form" id="share-form" novalidate>
+      <div class="copy-row">
+        <input id="share-file" aria-label="Public Link to This Prototype" type="url" inputmode="url" placeholder="https://example.com/prototype.origami" autocomplete="off" spellcheck="false">
+        <button type="submit" class="btn primary" id="share-submit" disabled>Open</button>
+      </div>
+      <p class="status" id="share-status" role="status"></p>
+    </form>
   </div>
   <div id="share-links" hidden>
     <label for="share-url">Link</label>
     <div class="copy-row">
       <input id="share-url" readonly>
-      <button type="button" class="btn" data-copy="share-url">Copy</button>
+      <button type="button" class="btn primary" data-copy="share-url">Copy</button>
     </div>
-    <div class="embed-head">
-      <label for="share-embed">Embed code</label>
-      <div class="zoom-stepper" role="group" aria-label="Embed zoom level">
-        <button type="button" class="zoom-step" id="share-zoom-out" aria-label="Zoom out">−</button>
-        <span class="zoom-value" id="share-zoom-value" aria-live="polite">100%</span>
-        <button type="button" class="zoom-step" id="share-zoom-in" aria-label="Zoom in">+</button>
-      </div>
-    </div>
+    <label for="share-embed">Embed</label>
     <div class="copy-row">
-      <textarea id="share-embed" readonly rows="4" spellcheck="false"></textarea>
+      <input id="share-embed" readonly spellcheck="false">
       <button type="button" class="btn" data-copy="share-embed">Copy</button>
     </div>
-    <p class="note">Anyone with the link can play this prototype.</p>
   </div>
 </dialog>
 
-<input type="file" id="file" accept=".origami,.zip,application/zip" hidden>
+<input type="file" id="file" accept=".origami" hidden>
 <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -7,13 +7,13 @@ service cloud.firestore {
     // ===============================================================
     //
     // Collection: prototypes
+    // A saved link to an .origami file hosted elsewhere. No file is stored.
     // Document ID: auto-generated high-entropy ID (acts as shareable link ?p=<id>)
     // Immutable after creation (allow update: if false).
     // Fields:
     //   - owner: string (required, == request.auth.uid) - Firebase Auth UID of owner
     //   - name: string (required, 1..200 chars) - display filename
-    //   - size: int (required, 1..20971520 bytes / 20 MiB max) - total file byte length
-    //   - chunkCount: int (required, 1..25) - number of binary chunks in subcollection
+    //   - url: string (required, <= 2000 chars) - https address of an .origami file
     //   - preview: null | string (required key, <= 150000 chars, base64 webp/jpeg/png data URI)
     //   - device: null | map (required key; exact keys: key, label, type [strings <= 64],
     //       width, height, scale [numbers > 0])
@@ -22,13 +22,8 @@ service cloud.firestore {
     //   - createdAt: timestamp (required, == request.time) - server timestamp
     //
     // Subcollection: prototypes/{id}/chunks
-    // Document ID: string integer "0".."24" matching ^([0-9]|1[0-9]|2[0-4])$
-    // Written BEFORE parent prototypes/{id} document so incomplete uploads never appear in queries.
-    // Immutable after creation (allow update: if false).
-    // Fields:
-    //   - owner: string (required, == request.auth.uid) - Firebase Auth UID of owner
-    //   - index: int (required, 0..24, string(index) == chunkId) - zero-based chunk order
-    //   - data: bytes (required, 1..921600 bytes / 900 KiB max) - raw binary slice
+    // From when files were stored here: the raw bytes of a prototype saved then.
+    // They can be read and deleted; none can be created.
     //
     // ===============================================================
     // Helper Functions
@@ -81,45 +76,30 @@ service cloud.firestore {
             && stats.hasVideo is bool);
     }
 
+    function isValidUrl(url) {
+      return url is string
+        && url.size() <= 2000
+        && url.matches('^https://[^ ?#]+[.][oO][rR][iI][gG][aA][mM][iI]([?#].*)?$');
+    }
+
     function isValidPrototype(data) {
-      return hasOnlyAllowedFields(['owner', 'name', 'size', 'chunkCount', 'preview', 'device', 'stats', 'createdAt'])
-        && hasRequiredFields(['owner', 'name', 'size', 'chunkCount', 'preview', 'device', 'stats', 'createdAt'])
+      return hasOnlyAllowedFields(['owner', 'name', 'url', 'preview', 'device', 'stats', 'createdAt'])
+        && hasRequiredFields(['owner', 'name', 'url', 'preview', 'device', 'stats', 'createdAt'])
         && data.owner is string && data.owner == request.auth.uid
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
-        && data.size is int && data.size > 0 && data.size <= 20 * 1024 * 1024
-        && data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 25
+        && isValidUrl(data.url)
         && isValidPreview(data.preview)
         && isValidDevice(data.device)
         && isValidStats(data.stats)
         && data.createdAt == request.time;
     }
 
-    function isValidChunkId(chunkId) {
-      return chunkId.matches('^([0-9]|1[0-9]|2[0-4])$');
-    }
-
-    function isValidChunk(data, chunkId) {
-      return isValidChunkId(chunkId)
-        && hasOnlyAllowedFields(['owner', 'index', 'data'])
-        && hasRequiredFields(['owner', 'index', 'data'])
-        && data.owner is string && data.owner == request.auth.uid
-        && data.index is int && data.index >= 0 && data.index < 25
-        && string(data.index) == chunkId
-        && data.data is bytes && data.data.size() > 0 && data.data.size() <= 900 * 1024;
-    }
-
-    function parentOwnedOrAbsent(prototypeId) {
-      let parentPath = /databases/$(database)/documents/prototypes/$(prototypeId);
-      return !exists(parentPath) || get(parentPath).data.owner == request.auth.uid;
-    }
-
     // ===============================================================
     // Rules
     // ===============================================================
 
-    // Metadata document per saved Origami prototype.
-    // Anyone with the auto-generated link (?p=<id>) can get it; only the owner
-    // can list, create, or delete their own prototypes.
+    // One document per saved link. Anyone with the auto-generated link
+    // (?p=<id>) can get it; only the owner can list, create, or delete theirs.
     match /prototypes/{id} {
       allow get: if true;
       allow list: if isOwner(resource.data.owner);
@@ -127,15 +107,24 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isOwner(resource.data.owner);
 
-      // Raw binary slices of the .origami archive, written before the parent doc.
+      // Files stored before saving became links only: read and delete, no more.
       match /chunks/{chunkId} {
         allow get, list: if true;
-        allow create: if isAuthenticated()
-          && isValidChunk(request.resource.data, chunkId)
-          && parentOwnedOrAbsent(id);
-        allow update: if false;
+        allow create, update: if false;
         allow delete: if isOwner(resource.data.owner);
       }
+    }
+
+    // Short links (/#<code>): the player's address query, under the start of its
+    // own SHA-256. Anyone can make one, without an account, and anyone with the
+    // code can get it. None can be listed, changed or deleted.
+    match /links/{code} {
+      allow get: if true;
+      allow create: if hasOnlyAllowedFields(['query'])
+        && request.resource.data.query is string
+        && request.resource.data.query.size() <= 4000
+        && request.resource.data.query.matches('^(file|p)=[^ ]+$')
+        && code == hashing.sha256(request.resource.data.query).toHexString().lower()[0:10];
     }
 
     // Default deny on all other paths.

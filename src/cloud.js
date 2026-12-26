@@ -1,6 +1,8 @@
-// Saved prototypes: everything is stored in Cloud Firestore — a metadata +
-// thumbnail document at prototypes/{id}, and the .origami file split into raw
-// Bytes chunks at prototypes/{id}/chunks/{index}. This module is loaded lazily
+// Saved prototypes: an account keeps links to .origami files hosted elsewhere,
+// one Firestore document each at prototypes/{id}: the file's address, its name
+// and a thumbnail. No file is stored here. (Documents from when files were
+// stored, in Bytes chunks at prototypes/{id}/chunks/{index}, can still be
+// played and removed; no new ones are made.) This module is loaded lazily,
 // only when Firebase is configured (see config.js).
 import { initializeApp } from 'firebase/app';
 import {
@@ -9,10 +11,6 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signInWithCredential,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  sendPasswordResetEmail,
-  updateProfile,
   signOut,
   connectAuthEmulator,
 } from 'firebase/auth';
@@ -27,31 +25,16 @@ import {
   where,
   getDocs,
   serverTimestamp,
-  Bytes,
   connectFirestoreEmulator,
 } from 'firebase/firestore';
+import { origamiUrl } from './links.js';
 
-/** Max file size stored in Firestore chunks (~20 MiB = up to 24 × 850 KiB chunks). */
-export const MAX_BYTES = 20 * 1024 * 1024;
-/** Raw binary bytes per Firestore chunk document (safely below 1 MiB doc limit). */
-export const CHUNK_BYTES = 850 * 1024;
-const MAX_CHUNKS = 25;
 const MAX_PREVIEW_CHARS = 150000;
 
 /** Converts Firebase Auth / Firestore errors into clear, user-facing messages. */
 export function friendlyError(err, { emulators = false } = {}) {
   const code = err && err.code ? String(err.code) : '';
   switch (code) {
-    case 'auth/invalid-email':
-      return 'Enter a valid email address.';
-    case 'auth/invalid-credential':
-    case 'auth/wrong-password':
-    case 'auth/user-not-found':
-      return 'Incorrect email or password.';
-    case 'auth/email-already-in-use':
-      return 'An account with this email already exists. Try signing in instead.';
-    case 'auth/weak-password':
-      return 'Choose a password with at least 6 characters.';
     case 'auth/too-many-requests':
       return 'Too many attempts. Wait a moment and try again.';
     case 'auth/popup-blocked':
@@ -128,27 +111,6 @@ export function createCloud(config, { emulators = false } = {}) {
       return signInWithPopup(auth, new GoogleAuthProvider());
     },
 
-    signIn() {
-      return signInWithPopup(auth, new GoogleAuthProvider());
-    },
-
-    signInWithEmail(email, password) {
-      return signInWithEmailAndPassword(auth, email.trim(), password);
-    },
-
-    async signUpWithEmail(email, password, displayName = '') {
-      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      const cleanName = String(displayName || '').trim().slice(0, 80);
-      if (cleanName) {
-        await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
-      }
-      return cred;
-    },
-
-    resetPassword(email) {
-      return sendPasswordResetEmail(auth, email.trim());
-    },
-
     /** Emulator only: signs in as a made-up Google account, with no popup. */
     signInForTesting(email = 'tester@example.com') {
       if (!emulators) throw new Error('Only available with the emulators.');
@@ -161,84 +123,46 @@ export function createCloud(config, { emulators = false } = {}) {
     formatError(err) { return friendlyError(err, { emulators }); },
 
     /**
-     * Saves a prototype for the signed-in user directly to Firestore and returns its id.
-     * Chunks are written first, then the parent metadata document.
+     * Saves a link to a hosted .origami file for the signed-in user and returns
+     * the record's id. Only the address is kept, never the file.
      *
      * @param {object} opts
      * @param {string} opts.name
-     * @param {Uint8Array} opts.bytes
+     * @param {string} opts.url https address of the .origami file
      * @param {object|null} [opts.device]
      * @param {string|null} [opts.preview] data URL thumbnail
      * @param {object|null} [opts.stats] {layers, images, hasAudio, hasVideo}
-     * @param {(fraction: number) => void} [opts.onProgress]
      */
-    async save({ name, bytes, device = null, preview = null, stats = null, onProgress } = {}) {
+    async save({ name, url, device = null, preview = null, stats = null } = {}) {
       const user = auth.currentUser;
       if (!user) throw new Error('Sign in to save.');
-      if (!(bytes instanceof Uint8Array) || !bytes.byteLength) throw new Error('This file is empty.');
-      if (bytes.byteLength > MAX_BYTES) {
-        throw new Error(`This file is larger than ${Math.round(MAX_BYTES / (1024 * 1024))} MB.`);
-      }
-
-      const chunkCount = Math.ceil(bytes.byteLength / CHUNK_BYTES);
-      if (chunkCount > MAX_CHUNKS) {
-        throw new Error(`This file exceeds the ${Math.round(MAX_BYTES / (1024 * 1024))} MB limit.`);
-      }
-
+      const link = origamiUrl(url);
+      if (!link) throw new Error('Only an https link to an .origami file can be saved.');
       const record = doc(prototypes);
-      const chunksCol = collection(db, 'prototypes', record.id, 'chunks');
-      const writtenChunkIds = [];
-      const totalSteps = chunkCount + 1;
-
-      if (onProgress) onProgress(0);
-
-      try {
-        for (let i = 0; i < chunkCount; i++) {
-          const start = i * CHUNK_BYTES;
-          const slice = bytes.subarray(start, Math.min(start + CHUNK_BYTES, bytes.byteLength));
-          const chunkId = String(i);
-          await setDoc(doc(chunksCol, chunkId), {
-            owner: user.uid,
-            index: i,
-            data: Bytes.fromUint8Array(slice),
-          });
-          writtenChunkIds.push(chunkId);
-          if (onProgress) onProgress((i + 1) / totalSteps);
-        }
-
-        const cleanName = String(name || 'Untitled.origami').trim().slice(0, 200) || 'Untitled.origami';
-        await setDoc(record, {
-          owner: user.uid,
-          name: cleanName,
-          size: bytes.byteLength,
-          chunkCount,
-          preview: sanitizePreview(preview),
-          device: sanitizeDevice(device),
-          stats: sanitizeStats(stats),
-          createdAt: serverTimestamp(),
-        });
-        if (onProgress) onProgress(1);
-      } catch (err) {
-        // Clean up any chunks written before failure.
-        await Promise.all(
-          writtenChunkIds.map(id => deleteDoc(doc(chunksCol, id)).catch(() => {}))
-        );
-        throw err;
-      }
-
+      const cleanName = String(name || 'Untitled.origami').trim().slice(0, 200) || 'Untitled.origami';
+      await setDoc(record, {
+        owner: user.uid,
+        name: cleanName,
+        url: link,
+        preview: sanitizePreview(preview),
+        device: sanitizeDevice(device),
+        stats: sanitizeStats(stats),
+        createdAt: serverTimestamp(),
+      });
       return record.id;
     },
 
-    /** Fetches a saved prototype: {id, name, bytes, device, preview, stats}, or null. */
+    /**
+     * Fetches a saved prototype: {id, name, url}, or null. One from when files
+     * were stored has no url, and comes with its {bytes} instead.
+     */
     async load(id) {
-      const recordRef = doc(prototypes, id);
-      const chunksCol = collection(db, 'prototypes', id, 'chunks');
-      const [snap, chunksSnap] = await Promise.all([getDoc(recordRef), getDocs(chunksCol)]);
+      const snap = await getDoc(doc(prototypes, id));
       if (!snap.exists()) return null;
       const data = snap.data();
-      const chunks = chunksSnap.docs
-        .map(d => d.data())
-        .sort((a, b) => a.index - b.index);
+      if (data.url) return { id, name: data.name, url: data.url };
+      const chunksSnap = await getDocs(collection(db, 'prototypes', id, 'chunks'));
+      const chunks = chunksSnap.docs.map(d => d.data()).sort((a, b) => a.index - b.index);
       if (chunks.length !== data.chunkCount) {
         throw new Error('This prototype is incomplete or corrupted.');
       }
@@ -250,14 +174,7 @@ export function createCloud(config, { emulators = false } = {}) {
         bytes.set(arr, offset);
         offset += arr.byteLength;
       }
-      return {
-        id,
-        name: data.name,
-        bytes,
-        device: data.device || null,
-        preview: data.preview || null,
-        stats: data.stats || null,
-      };
+      return { id, name: data.name, bytes };
     },
 
     /** The signed-in user's prototypes, newest first. */
@@ -270,7 +187,7 @@ export function createCloud(config, { emulators = false } = {}) {
         .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
     },
 
-    /** Deletes one of the signed-in user's prototypes and all its binary chunks. */
+    /** Deletes one of the signed-in user's saved prototypes (and the chunks of one stored as a file). */
     async remove(id) {
       const record = doc(prototypes, id);
       const chunksCol = collection(db, 'prototypes', id, 'chunks');

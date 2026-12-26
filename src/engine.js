@@ -89,6 +89,26 @@ export class Engine {
     return result;
   }
 
+  /** Whether the loaded document's graph has this name in it. */
+  mentions(name) {
+    const FS = this.m.FS, root = `/doc/unzipped${this.docCount}`;
+    const wanted = new TextEncoder().encode(name);
+    const has = bytes => {
+      for (let i = bytes.indexOf(wanted[0]); i >= 0; i = bytes.indexOf(wanted[0], i + 1)) {
+        let j = 1;
+        while (j < wanted.length && bytes[i + j] === wanted[j]) j++;
+        if (j === wanted.length) return true;
+      }
+      return false;
+    };
+    const look = dir => FS.readdir(dir).some(n => {
+      if (n === '.' || n === '..') return false;
+      const path = `${dir}/${n}`;
+      return FS.isDir(FS.stat(path).mode) ? look(path) : n === 'graph' && has(FS.readFile(path));
+    });
+    try { return look(root); } catch { return false; }
+  }
+
   setConfig(key, value) {
     const k = this._str(key), v = this._str(JSON.stringify(value));
     const ok = this.m._og_set_config(k, v);
