@@ -1336,20 +1336,25 @@ function refreshShare() {
   const { name } = current;
   const link = shareUrl = shareLink(source, false);
   const code = shareEmbed = shareLink(source, true).then(address => embedCode(address, name));
-  $('share-url').value = $('share-embed').value = '';
+  $('share-url').textContent = $('share-embed').textContent = '';
   $('share-links').classList.add('loading');
   Promise.all([link, code]).then(([text, embed]) => {
     if (shareUrl !== link) return;
     $('share-links').classList.remove('loading');
-    $('share-url').value = text;
-    $('share-embed').value = embed;
-    for (const field of document.querySelectorAll('#share-links input')) field.scrollLeft = 0;
+    $('share-url').textContent = text;
+    $('share-embed').textContent = embed;
+    for (const field of copyFields) field.scrollLeft = 0;
   });
 }
 
-// The dots at the end of a long link are for when it is at its start.
-for (const field of document.querySelectorAll('.copy-row input')) {
-  field.addEventListener('scroll', () => field.classList.toggle('scrolled', field.scrollLeft > 0));
+const copyFields = document.querySelectorAll('.copy-field');
+for (const field of copyFields) {
+  // Select All is for the field's text, as in an input.
+  field.addEventListener('keydown', ev => {
+    if (ev.key.toLowerCase() !== 'a' || !(isMac ? ev.metaKey : ev.ctrlKey)) return;
+    ev.preventDefault();
+    getSelection().selectAllChildren(field);
+  });
 }
 
 // Pointing at Share is enough to start on its links.
@@ -1396,7 +1401,7 @@ for (const button of document.querySelectorAll('[data-copy]')) {
     try {
       await copyLink(field.id === 'share-url' ? shareUrl : shareEmbed);
     } catch {
-      field.select();
+      getSelection().selectAllChildren(field);
       document.execCommand('copy');
     }
     showCopied(button, 'Copy');

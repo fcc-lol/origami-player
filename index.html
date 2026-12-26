@@ -153,14 +153,14 @@
     </form>
   </div>
   <div id="share-links" hidden>
-    <label for="share-url">Link</label>
+    <p class="label" id="share-url-label">Link</p>
     <div class="copy-row">
-      <input id="share-url" readonly>
+      <div class="copy-field" id="share-url" role="textbox" aria-readonly="true" aria-labelledby="share-url-label" tabindex="0"></div>
       <button type="button" class="btn primary" data-copy="share-url">Copy</button>
     </div>
-    <label for="share-embed">Embed</label>
+    <p class="label" id="share-embed-label">Embed</p>
     <div class="copy-row">
-      <input id="share-embed" readonly spellcheck="false">
+      <div class="copy-field" id="share-embed" role="textbox" aria-readonly="true" aria-labelledby="share-embed-label" tabindex="0"></div>
       <button type="button" class="btn" data-copy="share-embed">Copy</button>
     </div>
   </div>

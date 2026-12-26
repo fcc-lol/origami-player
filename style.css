@@ -443,19 +443,24 @@ dialog::backdrop {
 @media (prefers-reduced-motion: no-preference) { .dialog .x:active:not(:disabled) { scale: 0.75; } }
 .dialog .x .icon { flex: none; width: 32px; height: 32px; stroke-width: 1.6; }
 .dialog-title { margin: 0; font-size: var(--fs-title); font-weight: 600; line-height: 1.3; text-box: trim-both cap alphabetic; }
-.dialog label { display: block; margin: 12px 0 4px; color: var(--ink-2); font-size: var(--fs); font-weight: 500; }
+.dialog :is(label, .label) { display: block; margin: 12px 0 4px; color: var(--ink-2); font-size: var(--fs); font-weight: 500; }
 .copy-row { display: flex; gap: 12px; align-items: flex-start; }
-.copy-row input {
+.copy-row :is(input, .copy-field) {
   flex: 1; min-width: 0; height: 36px; padding: 0 16px;
   border: 0; border-radius: 999px;
   background: var(--fill); color: var(--ink);
-  font: var(--fs)/1.45 var(--ui); text-overflow: ellipsis;
+  font: var(--fs)/1.45 var(--ui);
 }
-/* The dots stay put while the text moves, and would hide the rest of it. */
-.copy-row input.scrolled { text-overflow: clip; }
+/* Text to copy scrolls out to the field's own rounded edge, which an input's stops
+   short of. */
+.copy-row .copy-field {
+  overflow: auto hidden; scrollbar-width: none; overscroll-behavior-x: contain;
+  line-height: 36px; white-space: pre; cursor: text;
+  user-select: text; -webkit-user-select: text;
+}
 .dialog-title:focus { outline: none; }
-#share-links label { margin-top: 20px; margin-bottom: 8px; }
-#share-links label:first-child { margin-top: 0; }
+#share-links .label { line-height: 22px; margin-top: 20px; margin-bottom: 8px; }
+#share-links .label:first-child { margin-top: 0; }
 /* Until the link is made: a bar where the text will be. A quick one shows none. */
 #share-links .copy-row { position: relative; }
 #share-links.loading .copy-row::before {
