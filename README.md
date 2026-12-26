@@ -87,6 +87,17 @@ config is public by design; `cloud/firestore.rules` says what is allowed.
 Anyone can make a short link, without an account, and nobody can list, change or
 delete them. A code must be the start of its address's own SHA-256.
 
+## Accounts and My Links
+
+Signing in is with Google only, through Firebase Authentication (`src/account.js`,
+a script of its own that embeds and shared links never load). While logged in, each
+link that is opened, or copied from **Share**, is kept in the account's list, at
+`users/<id>/links/<code>`, which only that account can read or change
+(`src/my-links.js`). Deleting one from the list leaves the short link working.
+
+The Firebase project needs the Google provider turned on, and the site's domain among
+Authentication's authorized domains. `npm run emulators` runs both locally.
+
 The rules are not part of the site's deploy. After changing them:
 
     npx -y firebase-tools@latest deploy --only firestore:rules --project origami-player

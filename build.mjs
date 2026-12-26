@@ -6,6 +6,14 @@ import { createHash } from 'node:crypto';
 fs.rmSync('dist', { recursive: true, force: true });
 fs.mkdirSync('dist');
 
+const versionOf = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 10);
+
+// Signing in is a script of its own, fetched when it is needed.
+await build({
+  entryPoints: ['src/account.js'],
+  bundle: true, format: 'esm', target: 'es2022', outdir: 'dist', minify: true, sourcemap: true, logLevel: 'warning',
+});
+
 await build({
   entryPoints: ['src/main.js'],
   bundle: true,
@@ -13,7 +21,8 @@ await build({
   target: 'es2022',
   alias: { dflatbuffers: 'flatbuffers' },
   // The engine is loaded at run time from /engine/origami.js.
-  external: ['../engine/origami.js'],
+  external: ['../engine/origami.js', './account.js?*'],
+  define: { ACCOUNT_SCRIPT: JSON.stringify(`./account.js?v=${versionOf('dist/account.js')}`) },
   outdir: 'dist',
   entryNames: 'app',
   sourcemap: true,
@@ -30,7 +39,6 @@ let page = fs.readFileSync('dist/index.html', 'utf8');
 for (const [name, attribute] of [['app.js', 'src'], ['style.css', 'href']]) {
   const from = `${attribute}="${name}"`;
   if (!page.includes(from)) throw new Error(`index.html has no ${from}`);
-  const version = createHash('sha256').update(fs.readFileSync(`dist/${name}`)).digest('hex').slice(0, 10);
-  page = page.replace(from, `${attribute}="${name}?v=${version}"`);
+  page = page.replace(from, `${attribute}="${name}?v=${versionOf(`dist/${name}`)}"`);
 }
 fs.writeFileSync('dist/index.html', page);

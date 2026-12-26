@@ -86,11 +86,17 @@
   </div>
   <div class="bar-right">
     <button type="button" class="btn" id="share-open">Share</button>
+    <button type="button" class="account-btn" popovertarget="account-menu" aria-label="Account" hidden></button>
   </div>
 </header>
 
 <main id="main">
   <section class="welcome" id="welcome">
+    <div class="home-bar">
+      <h1 class="home-title"><span class="mark" aria-hidden="true"></span>Origami Player</h1>
+      <button type="button" class="btn" id="sign-in" hidden>Log In</button>
+      <button type="button" class="account-btn" popovertarget="account-menu" aria-label="Account" hidden></button>
+    </div>
     <div class="drop" id="drop">
       <svg class="drop-line" aria-hidden="true"><rect/></svg>
       <img class="file-icon" src="assets/file.png" draggable="false" width="96" height="96" alt="">
@@ -163,7 +169,23 @@
       <div class="copy-field" id="share-embed" role="textbox" aria-readonly="true" aria-labelledby="share-embed-label" tabindex="0"></div>
       <button type="button" class="btn" data-copy="share-embed">Copy</button>
     </div>
+    <p class="share-note" id="share-note" role="status"></p>
   </div>
+</dialog>
+
+<div class="menu" id="account-menu" popover role="group" aria-label="Account">
+  <p class="menu-head"><span id="account-name"></span><span id="account-email"></span></p>
+  <button type="button" class="menu-item" id="my-links-open"><span class="menu-label">My Links</span></button>
+  <button type="button" class="menu-item" id="sign-out"><span class="menu-label">Log Out</span></button>
+</div>
+
+<dialog class="dialog" id="my-links" closedby="any" aria-labelledby="my-links-title">
+  <div class="dialog-head">
+    <h1 id="my-links-title" class="dialog-title" tabindex="-1" autofocus>My Links</h1>
+    <button type="button" class="x" id="my-links-close" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10"/><path d="M17 7 7 17"/></svg></button>
+  </div>
+  <ul class="links" id="my-links-list"></ul>
+  <p class="share-note" id="my-links-note" role="status"></p>
 </dialog>
 
 <input type="file" id="file" accept=".origami" hidden>

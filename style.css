@@ -105,7 +105,7 @@ body.ready { opacity: 1; animation: none; transition: opacity 0.35s ease; }
 
 .mark {
   flex: none;
-  width: 18px; height: 18px;
+  width: 36px; height: 36px;
   background: url(assets/logo.png) center / contain no-repeat;
 }
 /* Pictures, not things to pick up. */
@@ -125,6 +125,8 @@ body.ready { opacity: 1; animation: none; transition: opacity 0.35s ease; }
 :is(.btn, .zoom-step, .dialog .x, .toast button):disabled { opacity: 0.5; cursor: default; }
 :is(.btn, .zoom-step, .dialog .x, .toast button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.destructive { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+.btn.destructive:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 26%, transparent); }
 .btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
 /* Pressed, a button gives; let go, it springs back past its size and settles. */
 :root { --bounce: linear(0, 0.35 8%, 0.86 18%, 1.13 28%, 1.18 34%, 1.1 45%, 0.98 58%, 0.96 66%, 1 82%, 1); }
@@ -476,6 +478,50 @@ dialog::backdrop {
 /* The check that says it is copied. */
 .copied .icon { margin: 0 auto; stroke-width: 2.2; }
 [data-copy] { flex: none; }
+
+/* ---- the account ---- */
+.account-btn {
+  position: relative; flex: none; overflow: hidden;
+  width: 36px; height: 36px; padding: 0;
+  border: 0; border-radius: 50%;
+  background: var(--fill-2); color: var(--ink);
+  font: 600 var(--fs)/36px var(--ui); text-align: center;
+}
+.account-btn img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; }
+.account-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Over the drop zone: the logo, and the account where the player's header has it too. */
+.home-bar { flex: none; display: flex; align-items: center; justify-content: space-between; height: 36px; }
+.home-title { display: flex; align-items: center; gap: 12px; margin: 0; font-size: var(--fs-sub); font-weight: 600; line-height: 36px; white-space: nowrap; }
+#account-menu { inset: 0 0 auto auto; margin: 0; transform-origin: calc(100% - 18px) 0; }
+#account-menu .menu-head { padding-bottom: 8px; }
+#account-menu .menu-head span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.45; }
+#account-name { color: var(--ink); font-weight: 600; }
+
+.share-note { margin: 20px 0 0; color: var(--ink-2); line-height: 1.45; }
+.share-note:empty { display: none; }
+.share-note.error { color: var(--danger); }
+.text-btn { padding: 0; border: 0; background: none; color: var(--accent-text, var(--accent)); font: inherit; font-weight: 600; }
+.text-btn:active:not(:disabled) { scale: none; opacity: 0.7; }
+.text-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+.links { max-height: min(432px, 60dvh); margin: 0 -28px; padding: 0 28px; overflow: auto; overscroll-behavior: contain; list-style: none; }
+.links li { display: flex; align-items: center; gap: 12px; min-height: 64px; }
+.link-text { flex: 1; min-width: 0; }
+/* Only as wide as what is in them: the cursor is for the text. */
+.link-text p { width: fit-content; max-width: 100%; cursor: text; user-select: text; -webkit-user-select: text; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 22px; }
+.link-name { font-weight: 600; }
+.link-url, .link-gone { color: var(--ink-2); }
+.link-gone { flex: 1; }
+.links .btn { flex: none; }
+#my-links-note { margin-top: 0; }
+.links:not(:empty) + #my-links-note { margin-top: 16px; }
+/* Where the first links will be. */
+#my-links.loading .links { height: 128px; }
+#my-links.loading .links::before {
+  content: ''; display: block; width: 52%; height: 10px; margin: 27px 0; border-radius: 999px;
+  background: var(--fill-2); box-shadow: 0 64px var(--fill-2);
+  opacity: 0; animation: show 0.2s ease 0.1s forwards, pulse 1.2s ease-in-out 0.3s infinite alternate;
+}
 
 @media (max-width: 720px) {
   .bar { padding: 16px 16px 0; }

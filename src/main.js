@@ -6,8 +6,9 @@
 import createOrigami from '../engine/origami.js';
 import { Player, deviceOf } from './player.js';
 import { timeNow } from './renderer.js';
-import { isOrigamiName, origamiUrl } from './links.js';
+import { displayName, isOrigamiName, origamiUrl } from './links.js';
 import { codeIn, codeFor, queryFor } from './short.js';
+import { setUpAccount } from './my-links.js';
 import { remember, recall, forget } from './recent.js';
 import { allDevices, findDevice, formatDeviceLabel, frameFor, loadDevices } from './devices.js';
 
@@ -615,7 +616,7 @@ function updateHeader(asked = false) {
 function setHeader(hidden) {
   if (headerLocked) return;
   headerHidden = hidden;
-  if (hidden) $('menu').hidePopover(); // it hangs from the header
+  if (hidden) { $('menu').hidePopover(); $('account-menu').hidePopover(); } // they hang from the header
   headerMoving = !calm.matches;
   setTimeout(() => { headerMoving = false; layout(); }, 350);
   updateHeader(true);
@@ -701,7 +702,7 @@ function showLoading(name) {
   const already = loading;
   loading = true;
   if ($('link-dialog').open) $('link-dialog').close();
-  $('doc-name').textContent = String(name || '').replace(/\.origami$/i, '');
+  $('doc-name').textContent = displayName(name);
   document.querySelector('.bar-file').style.visibility = name ? '' : 'hidden';
   if (already) return;
   // The home page fades out, and after a beat the device can come in.
@@ -793,7 +794,7 @@ async function open(name, bytes, source = null) {
     const message = [result.title, result.error].filter(Boolean).join(': ') || 'This file could not be opened.';
     if (current) {
       // Keep what was playing; reload it since the engine was reset.
-      complain(`${name}: ${message}`);
+      complain(`${displayName(name)}: ${message}`);
       p.load(current.bytes);
       p.start();
     } else {
@@ -804,7 +805,7 @@ async function open(name, bytes, source = null) {
   const entry = { name, bytes, source, device: result.device };
   current = entry;
   setAddress(source);
-  if (source) forget(); else if (!embedded) remember(name, bytes);
+  if (source) { forget(); keepOpened(name, source); } else if (!embedded) remember(name, bytes);
   if (addressDevice || addressColor) {
     await loadDevices();
     const info = findDevice(addressDevice);
@@ -813,8 +814,8 @@ async function open(name, bytes, source = null) {
     addressDevice = addressColor = null;
   }
   screenSize = [p.device.width, p.device.height];
-  document.title = `${name.replace(/\.origami$/i, '')} · Origami Player`;
-  $('doc-name').textContent = name.replace(/\.origami$/i, '');
+  document.title = `${displayName(name)} · Origami Player`;
+  $('doc-name').textContent = displayName(name);
   setStatus('');
   if (loading) {
     await loadDevices();
@@ -829,6 +830,7 @@ async function open(name, bytes, source = null) {
   saveSettings();
   p.start();
   if (!embedded) screen.focus({ preventScroll: true }); // an embed leaves its page's focus alone
+  startShareLinks();
 
   // Say once what this player cannot draw in this prototype.
   setTimeout(() => {
@@ -1281,12 +1283,16 @@ function shareLink(source, embed) {
   }
   return shareLinks.get(long);
 }
-async function makeLink(long) {
+// What the code of a link stands for.
+function queryOf(long) {
   const u = new URL(long);
   u.searchParams.delete('production');
-  const code = await codeFor(u.searchParams.toString());
-  if (!code) return long;
-  return `${location.origin}${home}${code}${params.has('production') ? '?production=1' : ''}`;
+  return u.searchParams.toString();
+}
+const addressFor = code => `${location.origin}${home}${code}${params.has('production') ? '?production=1' : ''}`;
+async function makeLink(long) {
+  const code = await codeFor(queryOf(long));
+  return code ? addressFor(code) : long;
 }
 
 // Copies a link that is still being made. The browser is told at once, while it
@@ -1314,16 +1320,18 @@ function showCopied(button, label) {
   }, 1500));
 }
 
-// As wide as where it is put, with the device in the middle, and as tall as the
-// device as it is shown: its frame, a hand and the zoom are allowed for.
-function embedCode(address, name) {
-  const esc = t => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+// An embed is as wide as where it is put, with the device in the middle, and as tall
+// as the device as it is shown: its frame, a hand and the zoom are allowed for.
+function embedHeight() {
   const frame = showFrame ? currentFrame() : null;
   const [top, , bottom] = frame ? frame.insets : [0, 0, 0];
   const [, roomY] = embedRoom(frame, 1, showHand ? 1 : 0);
-  const h = Math.ceil((screenSize[1] + top + bottom + roomY * 2) * (zoomPercent === null ? 1 : zoomPercent / 100) - 0.01);
-  return `<iframe src="${esc(address)}" width="100%" height="${h}" `
-    + `title="${esc(name.replace(/\.origami$/i, ''))}" style="border:0;color-scheme:light" allow="autoplay; fullscreen"></iframe>`;
+  return Math.ceil((screenSize[1] + top + bottom + roomY * 2) * (zoomPercent === null ? 1 : zoomPercent / 100) - 0.01);
+}
+function embedCode(address, name, height) {
+  const esc = t => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  return `<iframe src="${esc(address)}" width="100%" height="${height}" `
+    + `title="${esc(displayName(name))}" style="border:0;color-scheme:light" allow="autoplay; fullscreen"></iframe>`;
 }
 
 function refreshShare() {
@@ -1333,9 +1341,9 @@ function refreshShare() {
   $('share-local').hidden = !!source;
   if (!source) return;
   // Shown once the link is known, so that nothing changes under the reader.
-  const { name } = current;
+  const { name } = current, height = embedHeight();
   const link = shareUrl = shareLink(source, false);
-  const code = shareEmbed = shareLink(source, true).then(address => embedCode(address, name));
+  const code = shareEmbed = shareLink(source, true).then(address => embedCode(address, name, height));
   $('share-url').textContent = $('share-embed').textContent = '';
   $('share-links').classList.add('loading');
   Promise.all([link, code]).then(([text, embed]) => {
@@ -1357,12 +1365,32 @@ for (const field of copyFields) {
   });
 }
 
-// Pointing at Share is enough to start on its links.
-$('share-open').onpointerenter = $('share-open').onfocus = () => {
-  if (!current || !current.source || loading) return;
+// The account's list has the links opened in the player, and what was copied from here.
+const account = embedded || headerLocked ? null : setUpAccount({
+  addressFor, embedCode, copy: copyLink, showCopied, complain,
+});
+async function keepOpened(name, source) {
+  if (!account) return;
+  // A link to the prototype alone, as Share's is, with nothing set.
+  const query = new URLSearchParams({ file: source.file, header: 'none' }).toString();
+  account.keep({ code: await codeFor(query), name: displayName(name), query, height: 0, kind: 'file' });
+}
+async function keepLink(embed) {
+  if (!account || !current || !current.source) return;
+  const name = displayName(current.name), height = embed ? embedHeight() : 0;
+  const query = queryOf(shareAddress(current.source, embed));
+  const code = codeIn(new URL(await shareLink(current.source, embed)).pathname);
+  account.keep({ code, name, query, height, kind: embed ? 'embed' : 'link' });
+}
+
+// Share's links are made as soon as a prototype is in, and again when Share is pointed
+// at, for what has been changed since.
+function startShareLinks() {
+  if (!current || !current.source || loading || embedded || headerLocked) return;
   shareLink(current.source, false);
   shareLink(current.source, true);
-};
+}
+$('share-open').onpointerenter = $('share-open').onfocus = startShareLinks;
 $('share-open').onclick = () => {
   setShareStatus('');
   shareDialog.showModal();
@@ -1405,6 +1433,7 @@ for (const button of document.querySelectorAll('[data-copy]')) {
       document.execCommand('copy');
     }
     showCopied(button, 'Copy');
+    keepLink(field.id === 'share-embed');
   };
 }
 
@@ -1425,4 +1454,4 @@ Promise.race([Promise.resolve(opening).catch(() => {}), new Promise(done => setT
 
 // Warm the engine up so the first file opens quickly.
 getPlayer().catch(err => setStatus(`The player could not start: ${err && err.message ? err.message : err}`, true));
-window.__origami = { get player() { return player; }, goHome, openFile };
+window.__origami = { get player() { return player; }, goHome, openFile, get account() { return account && account.account; } };

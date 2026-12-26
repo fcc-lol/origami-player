@@ -11,3 +11,6 @@ export function origamiUrl(address) {
   if (u.protocol !== 'https:' || !isOrigamiName(u.pathname) || u.href.length > MAX_URL_CHARS) return null;
   return u.href;
 }
+
+/** A file's name as it is shown: "Travel_Guide.origami" is "Travel Guide". */
+export const displayName = name => String(name || '').replace(/\.origami$/i, '').replace(/[_\s]+/g, ' ').trim() || 'Untitled';

@@ -14,6 +14,24 @@ service cloud.firestore {
         && code == hashing.sha256(request.resource.data.query).toHexString().lower()[0:10];
     }
 
+    // My Links: the links an account opened or shared, for its own eyes only.
+    match /users/{user}/links/{code} {
+      allow read, delete: if request.auth != null && request.auth.uid == user;
+      allow create, update: if request.auth != null && request.auth.uid == user
+        && request.resource.data.keys().hasOnly(['name', 'query', 'kind', 'height', 'at'])
+        && request.resource.data.keys().hasAll(['name', 'query', 'kind', 'height', 'at'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 200
+        && request.resource.data.query is string
+        && request.resource.data.query.size() <= 4000
+        && request.resource.data.query.matches('^file=[^ ]+$')
+        && code == hashing.sha256(request.resource.data.query).toHexString().lower()[0:10]
+        && request.resource.data.kind in ['file', 'link', 'embed']
+        && request.resource.data.height is int
+        && request.resource.data.height >= 0 && request.resource.data.height <= 100000
+        && request.resource.data.at == request.time;
+    }
+
     // Nothing else can be read or written.
     match /{document=**} {
       allow read, write: if false;

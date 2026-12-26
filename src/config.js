@@ -1,8 +1,9 @@
-// Short links are kept in Cloud Firestore, in the Firebase project below. These
+// Short links and accounts are kept in the Firebase project below. These
 // values are not secrets: access is enforced by the rules in cloud/firestore.rules.
 const production = {
   apiKey: 'AIzaSyDHEA1p_xAP5UThcgbbOGV1gGXdVf9tEec',
   projectId: 'origami-player',
+  authDomain: 'origami-player.firebaseapp.com', // where Google's window comes back to
 };
 
 // On localhost, use the Firebase emulators (npm run emulators), so that nothing
@@ -17,5 +18,6 @@ export const firebaseConfig = offline ? null : useEmulators
   ? {
       apiKey: 'demo-key',
       projectId: 'demo-origami-player',
+      authDomain: 'demo-origami-player.firebaseapp.com',
     }
   : production;
