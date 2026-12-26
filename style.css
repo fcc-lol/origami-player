@@ -9,6 +9,9 @@
   --fill: rgba(0, 0, 0, 0.06);
   --fill-2: rgba(0, 0, 0, 0.1);
   --accent: #0a6fef;
+  /* Hovered, every button changes as much to the eye as --fill to --fill-2 does (OKLab distance). */
+  --accent-2: color-mix(in srgb, var(--accent) 93%, #000);
+  --danger-2: 22%;
   --accent-ink: #ffffff;
   --danger: #d1362f;
   --ok: #1b8a4b;
@@ -33,6 +36,8 @@
   --fill: rgba(255, 255, 255, 0.08);
   --fill-2: rgba(255, 255, 255, 0.14);
   --accent: #0a6fef;
+  --accent-2: color-mix(in srgb, var(--accent) 86.5%, #fff);
+  --danger-2: 25%;
   --accent-ink: #ffffff;
   --danger: #ff8078;
   --ok: #4cd98a;
@@ -126,13 +131,13 @@ body.ready { opacity: 1; animation: none; transition: opacity 0.35s ease; }
 :is(.btn, .zoom-step, .dialog .x, .toast button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .btn.destructive { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
-.btn.destructive:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 26%, transparent); }
-.btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.btn.destructive:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) var(--danger-2), transparent); }
+.btn.primary:hover:not(:disabled) { background: var(--accent-2); }
 /* Pressed, a button gives; let go, it springs back past its size and settles. */
 :root { --bounce: linear(0, 0.35 8%, 0.86 18%, 1.13 28%, 1.18 34%, 1.1 45%, 0.98 58%, 0.96 66%, 1 82%, 1); }
-button { transition: scale 0.45s var(--bounce), background-color 0.18s ease, color 0.18s ease, filter 0.18s ease, opacity 0.18s ease; }
-button:active:not(:disabled) { scale: 0.9; transition: scale 0.1s ease-out, background-color 0.18s ease, color 0.18s ease, filter 0.18s ease; }
-.menu button:active:not(:disabled) { scale: none; transition: background-color 0.1s ease; }
+button { transition: scale 0.45s var(--bounce), background-color 0.18s ease, color 0.18s ease, opacity 0.18s ease; }
+button:active:not(:disabled) { scale: 0.9; transition: scale 0.1s ease-out, background-color 0.18s ease, color 0.18s ease; }
+.menu button:active:not(:disabled) { scale: none; transition: none; }
 @media (prefers-reduced-motion: reduce) { button:active:not(:disabled) { scale: 1; } }
 /* Short words get buttons of one width. */
 .btn { min-width: 88px; }
@@ -204,7 +209,7 @@ button:active:not(:disabled) { scale: 0.9; transition: scale 0.1s ease-out, back
   display: flex; align-items: center; gap: 12px;
   width: 100%; min-height: 36px; padding: 0 10px 0 12px;
   border: 0; border-radius: 8px; background: transparent; color: inherit;
-  transition: background-color 0.15s ease;
+  transition: none; /* the light keeps up with the pointer: fading from row to row flickers */
   font: 500 var(--fs)/1.2 var(--ui); text-align: left;
 }
 .menu-item:hover { background: var(--fill); }
@@ -513,8 +518,7 @@ dialog::backdrop {
 /* Only as wide as what is in them: the cursor is for the text. */
 .link-text p { width: fit-content; max-width: 100%; cursor: text; user-select: text; -webkit-user-select: text; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 22px; }
 .link-name { font-weight: 600; }
-.link-url, .link-gone { color: var(--ink-2); }
-.link-gone { flex: 1; }
+.link-url { color: var(--ink-2); }
 .links .btn { flex: none; }
 #my-links-note { margin-top: 0; }
 .links:not(:empty) + #my-links-note { margin-top: 16px; }

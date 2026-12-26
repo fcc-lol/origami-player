@@ -1,6 +1,10 @@
 // Short links: /<code> stands for a longer address, kept in Firestore at
 // links/<code> as {query}. The code is the start of the query's SHA-256, so the
 // same link always has the same code, and what a code stands for never changes.
+//
+// A link made while signed in is the account's own, {query, n}: its code is of the
+// account, n and the query, so that no one else has it and the account can delete it.
+// Deleted, it is {gone: true} for good, and the same address shared again gets the next n.
 import { firebaseConfig } from './config.js';
 import { request } from './firestore.js';
 
@@ -16,20 +20,38 @@ export async function queryFor(code) {
   const r = await request(`links/${code}`);
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`Short link: ${r.status}`);
-  return (await r.json()).fields.query.stringValue;
+  return (await r.json()).fields.query?.stringValue ?? null; // none if it was deleted
 }
 
-/** Keeps the query and returns its code, or null if that cannot be done. */
-export async function codeFor(query) {
+async function hash(text) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  return Array.from(digest, b => b.toString(16).padStart(2, '0')).join('').slice(0, CODE_LENGTH);
+}
+
+/** Whether a link was made signed out: it is no one's, and cannot be deleted. */
+export const isShared = async (code, query) => code === await hash(query);
+
+/**
+ * Keeps the query and returns its code, or null if that cannot be done. The link is
+ * the owner's, {id, token}, if there is one.
+ */
+export async function codeFor(query, owner = null) {
   if (!firebaseConfig) return null;
   try {
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(query)));
-    const code = Array.from(digest, b => b.toString(16).padStart(2, '0')).join('').slice(0, CODE_LENGTH);
-    const r = await request('links', { search: { documentId: code }, body: { fields: { query: { stringValue: query } } } });
-    // Refused when it is there already, which is fine if it is the same link.
-    return r.ok || await queryFor(code) === query ? code : null;
+    for (let n = 0; n < 100; n++) {
+      const code = await hash(owner ? `${owner.id} ${n} ${query}` : query);
+      const fields = { query: { stringValue: query }, ...(owner && { n: { integerValue: String(n) } }) };
+      const r = await request('links', { search: { documentId: code }, body: { fields }, token: owner && owner.token });
+      if (r.ok) return code;
+      // Refused when it is there already, which is fine if it is the same link.
+      const kept = await queryFor(code);
+      if (kept === query) return code;
+      if (!owner || kept !== null) return null;
+      const there = await request(`links/${code}`);
+      if (!there.ok) return null; // refused for another reason than having been deleted
+    }
   } catch (err) {
     console.warn(err);
-    return null;
   }
+  return null;
 }

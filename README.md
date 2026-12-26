@@ -84,8 +84,10 @@ has no link: put it somewhere public and paste its link in the same window.
 The player hosts no prototypes: a short link keeps only the address it stands
 for, in Cloud Firestore, in the Firebase project named in `src/config.js`. That
 config is public by design; `cloud/firestore.rules` says what is allowed.
-Anyone can make a short link, without an account, and nobody can list, change or
-delete them. A code must be the start of its address's own SHA-256.
+Anyone can make a short link, without an account, and nobody can list or change
+them. A code must be the start of its address's own SHA-256, or, for a link made while
+signed in, of the account's id, a number and the address. Only the second kind can be
+deleted, and only by its account; its code is never used again.
 
 ## Accounts and My Prototypes
 
@@ -93,7 +95,8 @@ Signing in is with Google only, through Firebase Authentication (`src/account.js
 a script of its own that embeds and shared links never load). While signed in, each
 link that is opened, or copied from **Share**, is kept in the account's list, at
 `users/<id>/links/<code>`, which only that account can read or change
-(`src/my-links.js`). Deleting one from the list leaves the short link working.
+(`src/my-links.js`). Deleting one also stops its short link from working, for
+good; one that was made while signed out is no one's, and only leaves the list.
 
 The Firebase project needs the Google provider turned on, and the site's domain among
 Authentication's authorized domains. `npm run emulators` runs both locally.

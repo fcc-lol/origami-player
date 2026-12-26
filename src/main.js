@@ -1291,7 +1291,7 @@ function queryOf(long) {
 }
 const addressFor = code => `${location.origin}${home}${code}${params.has('production') ? '?production=1' : ''}`;
 async function makeLink(long) {
-  const code = await codeFor(queryOf(long));
+  const code = await codeFor(queryOf(long), account && await account.owner());
   return code ? addressFor(code) : long;
 }
 
@@ -1368,12 +1368,13 @@ for (const field of copyFields) {
 // The account's list has the links opened in the player, and what was copied from here.
 const account = embedded || headerLocked ? null : setUpAccount({
   addressFor, embedCode, copy: copyLink, showCopied, complain,
+  linksChanged() { shareLinks.clear(); refreshShare(); },
 });
-async function keepOpened(name, source) {
+function keepOpened(name, source) {
   if (!account) return;
   // A link to the prototype alone, as Share's is, with nothing set.
   const query = new URLSearchParams({ file: source.file, header: 'none' }).toString();
-  account.keep({ code: await codeFor(query), name: displayName(name), query, height: 0, kind: 'file' });
+  account.keep({ name: displayName(name), query, height: 0, kind: 'file' });
 }
 async function keepLink(embed) {
   if (!account || !current || !current.source) return;

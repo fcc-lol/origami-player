@@ -4,9 +4,12 @@
 import { firebaseConfig, useEmulators } from './config.js';
 import { documentName, request } from './firestore.js';
 import { displayName } from './links.js';
+import { codeFor, isShared } from './short.js';
 
 const $ = id => document.getElementById(id);
 const PROFILE = 'origami-player.account'; // so that the picture is there as the page opens
+
+const NONE = 'Prototypes you open or share will be here.';
 
 let user = null; // {id, name, email, photo}
 let account = null; // the SDK's side (account.js), once it is asked for
@@ -14,14 +17,17 @@ let waiting = []; // opened or copied while signed out: kept if someone signs in
 
 /**
  * Sets it all up. `page` has what the player gives: addressFor(code),
- * embedCode(address, name, height), copy(text promise), showCopied(button, label), complain(text).
+ * embedCode(address, name, height), copy(text promise), showCopied(button, label), complain(text),
+ * linksChanged() for when Share's links have to be made again.
  */
 export function setUpAccount(page) {
   if (!firebaseConfig) return;
   const dialog = $('my-links'), list = $('my-links-list'), note = $('my-links-note'), menu = $('account-menu');
 
   function show(next) {
+    const same = (user && user.id) === (next && next.id);
     user = next;
+    if (!same) page.linksChanged(); // they are the account's own
     try { if (user) localStorage.setItem(PROFILE, JSON.stringify(user)); else localStorage.removeItem(PROFILE); } catch {}
     $('sign-in').hidden = !!user;
     for (const button of document.querySelectorAll('.account-btn')) {
@@ -79,7 +85,19 @@ export function setUpAccount(page) {
     } },
     updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }],
   }] } });
-  const remove = code => ask(`users/${user.id}/links/${code}`, { method: 'DELETE' });
+  // Off the list and, if it is the account's own, no longer a link: both or neither.
+  const remove = (code, own) => ask(':commit', { body: { writes: [
+    { delete: documentName(`users/${user.id}/links/${code}`) },
+    ...(own ? [{ update: { name: documentName(`links/${code}`), fields: { gone: { booleanValue: true } } } }] : []),
+  ] } });
+  /** Who a new link is for: {id, token}, or null if no one is signed in. */
+  async function owner() {
+    if (!user) return null;
+    try {
+      const token = await (await connect()).token();
+      return user && { id: user.id, token };
+    } catch (err) { console.warn(err); return null; }
+  }
   async function load() {
     const all = [];
     let pageToken = '';
@@ -98,15 +116,18 @@ export function setUpAccount(page) {
 
   /**
    * Keeps a link: {code, name, query, kind, height}. Its kind is 'file' for a prototype
-   * that was opened, or 'link' or 'embed' for what was copied from Share.
+   * that was opened, whose code is made here, or 'link' or 'embed' for what was
+   * copied from Share.
    */
   async function keep(entry) {
-    if (!entry.code) return; // a whole address, given when a short one could not be had
+    if (!entry.code && entry.kind !== 'file') return; // a whole address, given when a short one could not be had
     if (!user) {
-      waiting = [...waiting.filter(e => e.code !== entry.code), entry];
+      waiting = [...waiting.filter(e => e.query !== entry.query), entry];
       return;
     }
     try {
+      if (!entry.code) entry = { ...entry, code: await codeFor(entry.query, await owner()) };
+      if (!entry.code || !user) return;
       await save(entry);
     } catch (err) {
       console.warn(err);
@@ -163,23 +184,22 @@ export function setUpAccount(page) {
     const del = button('btn destructive', 'Delete', async () => {
       del.disabled = true;
       note.textContent = '';
+      let stillWorks;
       try {
-        await remove(link.code);
+        stillWorks = await isShared(link.code, link.query);
+        await remove(link.code, !stillWorks);
       } catch (err) {
         console.warn(err);
         del.disabled = false;
         note.textContent = 'This link could not be deleted. Try again.';
         return;
       }
-      const undo = button('btn', 'Undo', async () => {
-        undo.disabled = true;
-        try { await save(link); li.replaceWith(row(link)); } catch (err) { console.warn(err); undo.disabled = false; note.textContent = 'This link could not be put back. Try again.'; }
-      });
-      const gone = document.createElement('div');
-      gone.className = 'link-gone';
-      gone.textContent = 'Deleted. The link still works.';
-      li.replaceChildren(gone, undo);
-      undo.focus();
+      page.linksChanged();
+      const next = li.nextElementSibling || li.previousElementSibling;
+      li.remove();
+      (next ? next.querySelector('.destructive') : $('my-links-title')).focus();
+      if (stillWorks) note.textContent = 'Removed from your list. That link was made without an account, so it still works.';
+      else if (!next) note.textContent = NONE;
     });
     del.setAttribute('aria-label', `Delete ${link.name}`);
     li.append(text, copy, del);
@@ -197,7 +217,7 @@ export function setUpAccount(page) {
       const links = await load();
       if (here !== asked) return;
       list.replaceChildren(...links.map(row));
-      if (!links.length) note.textContent = 'Prototypes you open or share will be here.';
+      if (!links.length) note.textContent = NONE;
     } catch (err) {
       console.warn(err);
       if (here === asked) note.textContent = 'Your prototypes could not be loaded. Check your connection and try again.';
@@ -229,5 +249,5 @@ export function setUpAccount(page) {
   show(known && known.id && known.name ? known : null);
   // Loaded ahead, or the browser may not take Google's window for the click's doing.
   setTimeout(() => connect().catch(() => {}), known ? 0 : 1500);
-  return { keep, get account() { return connect(); } };
+  return { keep, owner, get account() { return connect(); } };
 }
