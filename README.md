@@ -99,7 +99,8 @@ link that is opened, or copied from **Share**, is kept in the account's list, at
 (`src/my-links.js`). **Share** there gives its link
 and embed code (`/<code>?embed=1` shows a link as an embed, and `?embed=0` an embed as a
 link). **Edit** opens it in the player at `?edit=<code>`, where what is
-changed is saved to the same link. Deleting one also stops its short link from working, for
+changed is saved to the same link. A prototype opened from its address is edited like
+that from the start. Deleting one also stops its short link from working, for
 good; one that was made while signed out is no one's, and only leaves the list.
 
 The Firebase project needs the Google provider turned on, and the site's domain among

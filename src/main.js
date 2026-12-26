@@ -14,11 +14,12 @@ import { allDevices, findDevice, formatDeviceLabel, frameFor, loadDevices } from
 
 // A short link is looked up first: everything below goes by the address it stands for.
 const shortCode = codeIn(location.pathname);
+const SORRY = 'Sorry, something went wrong.';
 let shortProblem = '';
 const shortQuery = shortCode && await queryFor(shortCode).then(query => {
-  if (!query) shortProblem = 'This link does not lead to a prototype.';
+  if (!query) shortProblem = SORRY; // deleted, or never there
   return query;
-}, () => { shortProblem = 'Could not look up this link. Check your connection and try again.'; });
+}, err => { console.warn(err); shortProblem = SORRY; });
 const params = new URLSearchParams(shortQuery || location.search);
 // A short link can be shown the other way than it was made: /<code>?embed=1, or ?embed=0.
 if (shortQuery) {
@@ -67,8 +68,8 @@ if (params.has('frame')) {
 const headerLocked = params.get('header') === 'none';
 // Such a link stays short in the address, as nothing about it can be changed.
 let addressPinned = (headerLocked || embedded) && !!shortQuery;
-// The link from My Prototypes that is being edited, {code, saved}: the settings it has.
-let editing = !embedded && !shortQuery && params.has('file') && /^[0-9a-f]{10}$/.test(params.get('edit') || '') ? { code: params.get('edit'), saved: null } : null;
+// The link from My Prototypes that is being edited, {code, file, saved}: the settings it has.
+let editing = !embedded && !shortQuery && params.has('file') && /^[0-9a-f]{10}$/.test(params.get('edit') || '') ? { code: params.get('edit'), file: params.get('file'), saved: null } : null;
 let headerHidden = headerLocked || params.get('header') === '0';
 // The device and colour in the address are for the first file opened.
 let addressDevice = params.get('device'), addressColor = params.get('color');
@@ -845,7 +846,7 @@ async function open(name, bytes, source = null) {
   updateDeviceUI();
   if (editing) editing.saved ??= editedQuery(); // only what is changed from here is saved
   saveSettings();
-  if (source) keepOpened(name, source);
+  keepOpened();
   p.start();
   if (!embedded) screen.focus({ preventScroll: true }); // an embed leaves its page's focus alone
   startShareLinks();
@@ -864,7 +865,8 @@ function setAddress(source) {
   if (addressPinned && source && source.file === params.get('file')) return;
   addressPinned = false;
   const u = new URL(location.href);
-  if (!source || source.file !== params.get('file')) { editing = null; u.searchParams.delete('edit'); }
+  if (editing && (!source || source.file !== editing.file)) editing = null;
+  if (!editing) u.searchParams.delete('edit');
   u.pathname = home;
   u.searchParams.delete('file');
   if (source) u.searchParams.set('file', source.file);
@@ -1343,8 +1345,7 @@ function showCopied(button, label) {
 
 // An embed is as wide as where it is put, with the device in the middle, and as tall
 // as the device as it is shown: its frame, a hand and the zoom are allowed for.
-function embedHeight(alone = false) {
-  if (alone) return Math.ceil(screenSize[1]);
+function embedHeight() {
   const frame = showFrame ? currentFrame() : null;
   const [top, , bottom] = frame ? frame.insets : [0, 0, 0];
   const [, roomY] = embedRoom(frame, 1, showHand ? 1 : 0);
@@ -1392,6 +1393,23 @@ function refreshShare() {
   }
   if (!current) return;
   if (editing) { refreshEdited(); return; }
+  if (account && account.signedIn && current.source && !current.unkept) { // its link comes first
+    const entry = current;
+    $('share-links').hidden = false;
+    $('share-local').hidden = true;
+    $('share-url').textContent = $('share-embed').textContent = '';
+    $('share-links').classList.add('loading');
+    const ready = (keeping || keepOpened()).then(() => {
+      if (current === entry && !editing) entry.unkept = true;
+      refreshShare();
+      return [shareUrl, shareEmbed];
+    });
+    shareUrl = ready.then(([url]) => url);
+    shareEmbed = ready.then(([, embed]) => embed);
+    shareUrl.catch(() => {});
+    shareEmbed.catch(() => {});
+    return;
+  }
   const source = current.source;
   $('share-links').hidden = !source;
   $('share-local').hidden = !!source;
@@ -1424,22 +1442,54 @@ for (const field of copyFields) {
 // The account's list has the links opened in the player, and what was copied from here.
 const account = embedded || headerLocked ? null : setUpAccount({
   share: shareSaved, edit: editSaved, isEditing: code => !!editing && editing.code === code,
-  deleted(code) {
-    if (toSave && toSave.code === code) toSave = null;
-    if (!editing || editing.code !== code) return;
-    editing = null; // it plays on, as any other prototype
-    const u = new URL(location.href);
-    u.searchParams.delete('edit');
-    history.replaceState(null, '', readable(u));
-  },
+  deleted: stopEditing, // it plays on, as any other prototype
+  signedOut() { if (editing) stopEditing(editing.code); },
   complain,
   linksChanged() { shareLinks.clear(); refreshShare(); },
 });
-function keepOpened(name, source) {
-  if (!account || editing) return;
-  // A link to the prototype alone, as Share's is, with nothing set.
-  const query = new URLSearchParams({ file: source.file, header: 'none' }).toString();
-  account.keep({ name: displayName(name), query, height: embedHeight(true), kind: 'file' });
+let toSave = null; // a change to a link, {code, query, height}, until it is saved
+function stopEditing(code) {
+  if (toSave && toSave.code === code) toSave = null;
+  if (!editing || editing.code !== code) return;
+  editing = null;
+  showEditing();
+}
+function showEditing() {
+  const u = new URL(location.href);
+  if (editing) u.searchParams.set('edit', editing.code); else u.searchParams.delete('edit');
+  if (readable(u) !== location.href) history.replaceState(null, '', readable(u));
+}
+// What is opened gets a link of the account's, as it is shown, and is from then on
+// edited: what is changed is saved to it, and Share gives it. Signed out, that waits
+// for someone to sign in.
+let keeping = null; // while the link is being made
+function keepOpened() {
+  if (!account || editing || !current || !current.source) return null;
+  const entry = current, { source } = entry, settings = editedQuery();
+  const query = new URLSearchParams(settings);
+  query.set('header', 'none');
+  const mine = keeping = account.keep({
+    name: displayName(entry.name), query: query.toString(), height: embedHeight(), kind: 'file',
+    kept(code) {
+      if (!code) { entry.unkept = true; return; }
+      if (current !== entry || editing) return;
+      editing = { code, file: source.file, saved: settings };
+      showEditing();
+      saveEdit(); // what was changed meanwhile
+    },
+  }).finally(() => { if (keeping === mine) keeping = null; });
+  return mine;
+}
+// An address with ?edit in it may be someone else's: then it is only the prototype.
+let checked = Promise.resolve();
+if (editing) {
+  const { code } = editing;
+  if (!account || !account.signedIn) stopEditing(code);
+  else checked = account.has(code).then(yes => {
+    if (yes || !editing || editing.code !== code) return;
+    stopEditing(code);
+    if (current && !loading) keepOpened();
+  });
 }
 async function keepLink(embed) {
   if (!account || shareItem || editing || !current || !current.source) return;
@@ -1469,7 +1519,7 @@ function editedQuery() {
   return u.searchParams.toString();
 }
 // Saved a moment after the last change, one at a time, whatever is on the page by then.
-let toSave = null, saveTimer = 0, saving = null;
+let saveTimer = 0, saving = null;
 function saveEdit() {
   if (!editing || editing.saved === null || !current || !current.source) return;
   const now = editedQuery();
@@ -1483,6 +1533,7 @@ function saveEdit() {
 function flushEdit() {
   clearTimeout(saveTimer);
   saving ||= (async () => {
+    await checked;
     while (toSave) {
       const { code, query, height } = toSave;
       toSave = null;
@@ -1529,6 +1580,7 @@ function refreshEdited() {
 // at, for what has been changed since.
 function startShareLinks() {
   if (!current || !current.source || loading || embedded || headerLocked || editing) return;
+  if (account && account.signedIn && !current.unkept) return; // it has a link already, or is getting one
   shareLink(current.source, false);
   shareLink(current.source, true);
 }

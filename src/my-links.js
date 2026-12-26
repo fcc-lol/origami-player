@@ -16,17 +16,20 @@ let account = null; // the SDK's side (account.js), once it is asked for
 let waiting = []; // opened or copied while signed out: kept if someone signs in on this page
 
 /**
- * Sets it all up. `page` has what the player gives: share(link), edit(link), isEditing(code), deleted(code), complain(text),
+ * Sets it all up. `page` has what the player gives: share(link), edit(link), isEditing(code), deleted(code),
+ * signedOut(), complain(text),
  * linksChanged() for when Share's links have to be made again.
  */
 export function setUpAccount(page) {
   if (!firebaseConfig) return;
   const dialog = $('my-links'), list = $('my-links-list'), note = $('my-links-note'), menu = $('account-menu');
 
+  let links = null;
   function show(next) {
     const same = (user && user.id) === (next && next.id);
     user = next;
-    if (!same) page.linksChanged(); // they are the account's own
+    if (!same) { page.linksChanged(); links = null; } // they are the account's own
+    if (!same && !next) page.signedOut();
     try { if (user) localStorage.setItem(PROFILE, JSON.stringify(user)); else localStorage.removeItem(PROFILE); } catch {}
     $('sign-in').hidden = !!user;
     for (const button of document.querySelectorAll('.account-btn')) {
@@ -56,7 +59,9 @@ export function setUpAccount(page) {
     // Its address is put in by build.mjs, with its version.
     account ||= import(ACCOUNT_SCRIPT).then(m => m.connect(firebaseConfig, useEmulators, next => {
       show(next);
-      if (next) for (const entry of waiting.splice(0)) keep(entry);
+      if (!next) return;
+      for (const entry of waiting.splice(0)) keep(entry);
+      refresh().catch(err => console.warn(err)); // there before My Prototypes is opened
     }));
     account.catch(() => { account = null; }); // to be tried again
     return account;
@@ -103,6 +108,7 @@ export function setUpAccount(page) {
         updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }],
       },
     ] } });
+    noteLink(code, { name: fields.name.stringValue, kind: fields.kind.stringValue, query, height });
   }
   /** Who a new link is for: {id, token}, or null if no one is signed in. */
   async function owner() {
@@ -128,25 +134,59 @@ export function setUpAccount(page) {
     return all.sort((a, b) => b.at - a.at);
   }
 
+  // `links` is the list as it is known, or null: loaded with the page, kept up with what is done
+  // here, and checked each time it is opened for what was done elsewhere.
+  let edits = 0, refreshing = null;
+  function refresh() {
+    refreshing ||= (async () => {
+      for (;;) {
+        if (!user) throw new Error('Signed out');
+        const { id } = user, before = edits;
+        const all = await load();
+        if (!user || user.id !== id || edits !== before) continue; // it may be out of date already
+        links = all;
+        return;
+      }
+    })().finally(() => { refreshing = null; });
+    return refreshing;
+  }
+  /** Notes what became of a link here: its new entry, or null if it was deleted. */
+  function noteLink(code, entry) {
+    edits++;
+    if (!links) return;
+    links = links.filter(link => link.code !== code);
+    if (entry) links.unshift({ ...entry, code, name: displayName(entry.name), height: entry.height || 0, at: new Date() });
+  }
+
   /**
    * Keeps a link: {code, name, query, kind, height}. Its kind is 'file' for a prototype
    * that was opened, whose code is made here, or 'link' or 'embed' for what was
-   * copied from Share.
+   * copied from Share. `kept` is told its code once it is in the list, or null.
    */
-  async function keep(entry) {
+  async function keep({ kept, ...entry }) {
     if (!entry.code && entry.kind !== 'file') return; // a whole address, given when a short one could not be had
     if (!user) {
-      waiting = [...waiting.filter(e => e.query !== entry.query), entry];
+      waiting = [...waiting.filter(e => e.query !== entry.query || e.kind !== entry.kind), { ...entry, kept }];
       return;
     }
+    let code = null;
     try {
-      if (!entry.code) entry = { ...entry, code: await codeFor(entry.query, await owner()) };
-      if (!entry.code || !user) return;
-      await save(entry);
+      code = entry.code || await codeFor(entry.query, await owner());
+      if (code && user) {
+        await save({ ...entry, code });
+        noteLink(code, entry);
+      }
     } catch (err) {
+      code = null;
       console.warn(err);
       if (entry.kind !== 'file') showShareNote('This link could not be saved to My Prototypes.');
     }
+    if (kept) kept(code);
+  }
+  /** Whether a link is in the account's list. Taken to be, if that cannot be asked. */
+  async function has(code) {
+    try { await refresh(); } catch (err) { console.warn(err); return true; }
+    return !!links && links.some(link => link.code === code);
   }
 
   // ---- under the links in Share ----
@@ -211,6 +251,8 @@ export function setUpAccount(page) {
       try {
         stillWorks = await isShared(link.code, link.query, user.id);
         await remove(link.code, !stillWorks);
+        noteLink(link.code, null);
+        drawn = looks();
       } catch (err) {
         console.warn(err);
         del.disabled = false;
@@ -233,21 +275,26 @@ export function setUpAccount(page) {
     return li;
   }
 
+  let drawn = ''; // what the rows show, so that they are left alone if it is the same
+  const looks = () => JSON.stringify(links.map(({ at, ...link }) => link));
+  function draw() {
+    drawn = looks();
+    list.replaceChildren(...links.map(row));
+    note.textContent = links.length ? '' : NONE;
+  }
   let asked = 0;
   async function openLinks() {
     const here = ++asked;
     note.textContent = '';
-    list.replaceChildren();
-    dialog.classList.add('loading');
+    if (links) draw(); else list.replaceChildren();
+    dialog.classList.toggle('loading', !links);
     dialog.showModal();
     try {
-      const links = await load();
-      if (here !== asked) return;
-      list.replaceChildren(...links.map(row));
-      if (!links.length) note.textContent = NONE;
+      await refresh();
+      if (here === asked && dialog.open && (dialog.classList.contains('loading') || looks() !== drawn)) draw();
     } catch (err) {
       console.warn(err);
-      if (here === asked) note.textContent = 'Your prototypes could not be loaded. Check your connection and try again.';
+      if (here === asked && !links) note.textContent = 'Your prototypes could not be loaded. Check your connection and try again.';
     } finally {
       if (here === asked) dialog.classList.remove('loading');
     }
@@ -256,6 +303,8 @@ export function setUpAccount(page) {
   // ---- the picture's menu ----
 
   for (const b of document.querySelectorAll('.account-btn')) {
+    // On the way to My Prototypes: the list is brought up to date.
+    for (const type of ['pointerenter', 'focus']) b.addEventListener(type, () => { if (user) refresh().catch(err => console.warn(err)); });
     b.addEventListener('click', () => { // before the menu opens
       const r = b.getBoundingClientRect();
       menu.style.top = `${r.bottom + 8}px`;
@@ -276,5 +325,5 @@ export function setUpAccount(page) {
   show(known && known.id && known.name ? known : null);
   // Loaded ahead, or the browser may not take Google's window for the click's doing.
   setTimeout(() => connect().catch(() => {}), known ? 0 : 1500);
-  return { keep, change, owner, get account() { return connect(); } };
+  return { keep, change, owner, has, get signedIn() { return !!user; }, get account() { return connect(); } };
 }

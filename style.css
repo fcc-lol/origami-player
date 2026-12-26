@@ -14,7 +14,6 @@
   --danger-2: 22%;
   --accent-ink: #ffffff;
   --danger: #d1362f;
-  --error: #e0201b;
   --ok: #1b8a4b;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 12px 40px rgba(0, 0, 0, 0.14);
   --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 20px rgba(0, 0, 0, 0.06);
@@ -41,7 +40,6 @@
   --danger-2: 25%;
   --accent-ink: #ffffff;
   --danger: #ff8078;
-  --error: #ff453a;
   --ok: #4cd98a;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 16px 48px rgba(0, 0, 0, 0.55);
   --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.3);
@@ -274,7 +272,7 @@ body.going-home :is(.bar, .viewer, .toast) { pointer-events: none; }
 .drop code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: inherit; color: var(--ink); }
 /* A link that leads nowhere: only that, and the way home. Spaced as the drop zone is. */
 .problem { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 11px; padding: 28px; }
-.problem p { margin: 0; max-width: 42ch; color: var(--error); font-size: var(--fs-sub); text-align: center; }
+.problem p { margin: 0; max-width: 42ch; color: var(--ink-2); font-size: var(--fs-sub); text-align: center; }
 .problem .btn { margin-top: 20px; }
 .status { min-height: 1.45em; margin: 0; }
 .status.error { color: var(--danger); }
