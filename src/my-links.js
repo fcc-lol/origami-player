@@ -1,5 +1,5 @@
-// The account: logging in, its picture, and My Prototypes, the links that were opened, or
-// copied from Share, while logged in. Each is kept in Firestore at users/<id>/links/<code>
+// The account: signing in, its picture, and My Prototypes, the links that were opened, or
+// copied from Share, while signed in. Each is kept in Firestore at users/<id>/links/<code>
 // as {name, query, kind, height, at}; what the short link itself needs is at links/<code>.
 import { firebaseConfig, useEmulators } from './config.js';
 import { documentName, request } from './firestore.js';
@@ -10,7 +10,7 @@ const PROFILE = 'origami-player.account'; // so that the picture is there as the
 
 let user = null; // {id, name, email, photo}
 let account = null; // the SDK's side (account.js), once it is asked for
-let waiting = []; // opened or copied while logged out: kept if someone logs in on this page
+let waiting = []; // opened or copied while signed out: kept if someone signs in on this page
 
 /**
  * Sets it all up. `page` has what the player gives: addressFor(code),
@@ -60,7 +60,7 @@ export function setUpAccount(page) {
     try {
       return await (await connect()).signIn();
     } catch (err) {
-      complain(account ? err.message : 'Could not load the log in window. Check your connection and try again.');
+      complain(account ? err.message : 'Could not load the sign in window. Check your connection and try again.');
       return false;
     }
   }
@@ -129,7 +129,7 @@ export function setUpAccount(page) {
     p.classList.toggle('error', !!problem);
     if (problem) p.textContent = problem;
     else if (user) p.replaceChildren();
-    else p.replaceChildren(textButton('Log in with Google', () => signIn(showShareNote)), ' to keep a list of your prototypes.');
+    else p.replaceChildren(textButton('Sign in with Google', () => signIn(showShareNote)), ' to keep a list of your prototypes.');
   }
   $('share').addEventListener('close', () => showShareNote());
 
@@ -220,7 +220,7 @@ export function setUpAccount(page) {
   $('my-links-open').onclick = openLinks;
   $('my-links-close').onclick = () => dialog.close();
   $('sign-out').onclick = async () => {
-    try { await (await connect()).signOut(); waiting = []; } catch (err) { console.warn(err); page.complain('Could not log out. Try again.'); }
+    try { await (await connect()).signOut(); waiting = []; } catch (err) { console.warn(err); page.complain('Could not sign out. Try again.'); }
   };
   $('sign-in').onclick = () => signIn(page.complain);
 

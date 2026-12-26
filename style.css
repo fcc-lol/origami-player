@@ -500,7 +500,7 @@ dialog::backdrop {
 .share-note { margin: 32px 0 0; color: var(--ink-2); line-height: 1.45; }
 .share-note:empty { display: none; }
 .share-note.error { color: var(--danger); }
-.text-btn { padding: 0; border: 0; background: none; color: var(--accent-text, var(--accent)); font: inherit; font-weight: 600; }
+.text-btn { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 600; }
 /* Words in a sentence that work as a link, so it has a link's hand. */
 .text-btn { cursor: pointer; }
 .text-btn:hover { text-decoration: underline; text-underline-offset: 3px; }

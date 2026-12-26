@@ -35,12 +35,12 @@ export function connect(config, emulators, onUser) {
       } catch (err) {
         if (CHANGED_MIND.includes(err.code)) return false;
         console.warn(err);
-        throw new Error(PROBLEMS[err.code] || 'Could not log in. Try again.');
+        throw new Error(PROBLEMS[err.code] || 'Could not sign in. Try again.');
       }
     },
     signOut: () => signOut(auth),
     async token() {
-      await auth.authStateReady(); // it may still be finding out who is logged in
+      await auth.authStateReady(); // it may still be finding out who is signed in
       return auth.currentUser.getIdToken();
     },
     // With the emulator only: a made-up account, without the window.

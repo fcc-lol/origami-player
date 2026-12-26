@@ -90,7 +90,7 @@ delete them. A code must be the start of its address's own SHA-256.
 ## Accounts and My Prototypes
 
 Signing in is with Google only, through Firebase Authentication (`src/account.js`,
-a script of its own that embeds and shared links never load). While logged in, each
+a script of its own that embeds and shared links never load). While signed in, each
 link that is opened, or copied from **Share**, is kept in the account's list, at
 `users/<id>/links/<code>`, which only that account can read or change
 (`src/my-links.js`). Deleting one from the list leaves the short link working.
