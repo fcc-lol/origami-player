@@ -39,6 +39,7 @@ export function setUpAccount(page) {
       const img = new Image();
       img.alt = '';
       img.draggable = false;
+      img.decoding = 'sync'; // there at once when the other header's takes over
       img.referrerPolicy = 'no-referrer'; // Google refuses some pictures to other sites
       img.onerror = () => img.remove(); // the letter is under it
       img.src = user.photo;

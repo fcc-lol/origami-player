@@ -85,7 +85,7 @@ body.ready { opacity: 1; animation: none; transition: opacity 0.35s ease; }
 @media (prefers-reduced-motion: reduce) { .bar { transition: none; } }
 .bar-file { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .bar-left { display: flex; align-items: center; }
-.bar-right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.bar-right { display: flex; align-items: center; justify-content: flex-end; gap: 16px; }
 .doc { margin: 0; min-width: 0; font-weight: 600; font-size: var(--fs); line-height: 24px; }
 /* The file's name opens the menu. */
 .doc-btn {
@@ -227,9 +227,12 @@ button:active:not(:disabled) { scale: 0.9; transition: scale 0.1s ease-out, back
 
 main { flex: 1; min-height: 0; position: relative; display: flex; }
 
-.welcome { animation: show-home 0.3s ease; }
+/* Between the player and home the account's picture stays as it is: each header has it
+   in the same place, so only what is around it fades. */
+.welcome:not(.leaving) :is(.home-bar > :not(.account-btn), .drop) { animation: show-home 0.3s ease; }
 @keyframes show-home { from { opacity: 0; } }
-body.going-home :is(.bar, .viewer, .toast) { opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
+body.going-home :is(.bar-left, .bar-file, #share-open, .viewer, .toast) { opacity: 0; transition: opacity 0.25s ease; }
+body.going-home :is(.bar, .viewer, .toast) { pointer-events: none; }
 /* On the way out, over the player and where it was. */
 .welcome.leaving { position: fixed; inset: 0; z-index: 5; opacity: 0; pointer-events: none; animation: leave 0.25s ease; }
 @keyframes leave { from { opacity: 1; } }
