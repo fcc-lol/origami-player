@@ -8,12 +8,16 @@
 <link rel="apple-touch-icon" href="assets/logo.png">
 <script>
   // Light, dark or as the system is: settled before anything is drawn. An embed
-  // always goes with the system.
+  // goes by its address, or else with the system.
   {
     const root = document.documentElement, dark = matchMedia('(prefers-color-scheme: dark)');
     let choice = 'system';
     try { choice = JSON.parse(localStorage.getItem('origami-player.appearance')) || choice; } catch {}
-    if (new URLSearchParams(location.search).has('embed')) choice = 'system';
+    const params = new URLSearchParams(location.search);
+    if (params.has('embed')) {
+      root.classList.add('embed');
+      choice = ['light', 'dark'].includes(params.get('appearance')) ? params.get('appearance') : 'system';
+    }
     window.setAppearance = name => {
       root.dataset.appearance = choice = name;
       root.classList.toggle('dark', name === 'dark' || (name !== 'light' && dark.matches));

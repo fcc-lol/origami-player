@@ -29,7 +29,7 @@ Keys: R restart, M mute, F actual size / fit.
 A prototype plays inside the frame of the device it was made for, as in
 Origami's own viewer. **Device** in the menu plays it on any other of
 Origami's devices, picks the frame's colour, or hides the frame. The frame is
-left out when the prototype's screen is not the device's size, and in embeds.
+left out when the prototype's screen is not the device's size.
 
 **Appearance** in the menu makes the player light, dark or as the system is, and
 is remembered in the browser. A prototype that reads the appearance from Device
@@ -62,7 +62,11 @@ are built from origami-oss's device bundles and committed; to rebuild them
   addresses here, kept in Firestore at `links/<code>`. **Share**
   gives these, always with the header hidden (`header=none`). If Firestore
   cannot be reached, it gives the whole address.
-- Adding `&embed=1` shows the prototype alone, with no toolbar, for iframes.
+- Adding `&embed=1` shows the prototype with no toolbar, on a clear background, for
+  iframes. It takes all the settings below but `header`, and also `&appearance=light` or
+  `dark` (the system's without it) and `&muted=1`. It ignores what the browser
+  remembers, and with no `frame` it is the screen alone. The iframe needs
+  `color-scheme:light` in its style, or a dark page puts a solid colour behind it.
 - Adding `&zoom=<percent>` (e.g. `&zoom=75`) sets an explicit zoom percentage.
 - `&device=<key>`, `&color=<name>`, `&frame=1` or `0`, `&hand=1` to `4` and `&flip=1`
   (the other hand), `&time=current` (the status bar's clock, 9:41 without it) and
@@ -70,8 +74,9 @@ are built from origami-oss's device bundles and committed; to rebuild them
   shortcuts off) say how it is shown. The player keeps all of these, and the zoom, in the address as
   they are changed, and **Share** puts them in its link.
 
-**Share** gives the link and an iframe embed code, sized to the
-prototype's device, for whatever is playing. A file opened from your computer
+**Share** gives the link and an iframe embed code, both as the prototype is
+being shown, for whatever is playing. The iframe is sized to the device with its
+frame, hand and zoom. A file opened from your computer
 has no link: put it somewhere public and paste its link in the same window.
 
 ## Short links (Firebase)

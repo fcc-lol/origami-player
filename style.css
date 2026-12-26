@@ -478,6 +478,9 @@ dialog::backdrop {
 
 /* ---- embedded (?embed): the prototype alone, filling the frame ---- */
 body.embed { background: transparent; }
+/* A frame whose scheme is not its page's is given a solid backdrop. The embed code
+   says light too, so that they match and the page shows through, dark or not. */
+:root.embed[data-appearance] { color-scheme: light; }
 body.embed .bar, body.embed .overlay { display: none !important; }
 body.embed .drop { border: 0; background: none; box-shadow: none; }
 body.embed .drop > :not(.status) { display: none; }

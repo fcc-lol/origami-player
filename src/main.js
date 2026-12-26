@@ -2,7 +2,7 @@
 // the prototype's device, scaled to fit the window.
 //
 // Address parameters: ?file=<url> opens a hosted file, /<code> is a short link
-// for such an address, and ?embed shows the prototype alone, for use in an iframe.
+// for such an address, and ?embed shows the prototype with no header, for use in an iframe.
 import createOrigami from '../engine/origami.js';
 import { Player, deviceOf } from './player.js';
 import { timeNow } from './renderer.js';
@@ -32,7 +32,8 @@ const frameUnder = $('frame-under'), frameOver = $('frame-over'), touchCursor = 
 const handBox = $('hand-box'), hand = $('hand');
 
 // Remembered between visits: whether device frames show, and each device's colour.
-const stored = (key, fallback) => { try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } };
+// An embed is the same for everyone: it goes by its address alone.
+const stored = (key, fallback) => { if (embedded) return fallback; try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } };
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
 let showFrame = stored('origami-player.frame', true) !== false;
 let showHand = stored('origami-player.hand', false) === true;
@@ -49,6 +50,8 @@ if (params.has('frame')) {
   showHand = /^[1-4]$/.test(params.get('hand') || '');
   if (showHand) handAt = Number(params.get('hand')) - 1;
   flipHand = params.get('flip') === '1';
+} else if (embedded) {
+  showFrame = false; // the screen alone, edge to edge
 }
 // A copied link (?header=none) is for the prototype alone:
 // the header cannot be brought back there, and the shortcuts are off. In one's own address it is ?header=0.
@@ -99,6 +102,7 @@ let zoomPercent = parseZoom(params.get('zoom'));
 // 'fit' to the window, 'actual' size, or a 'custom' percentage, which is the only one with a number to set.
 let zoomMode = zoomPercent === null ? 'fit' : zoomPercent === 100 ? 'actual' : 'custom';
 let currentScale = 1;
+let embedFits = false; // an embed with all of the device in view, to a pixel or so, does not scroll
 // What is playing: {name, bytes, source, device}.
 // source says where others can get it: {file: url}, {id: saved prototype id}, or null for a local file.
 let current = null;
@@ -108,6 +112,7 @@ function getPlayer() {
     playerPromise = Promise.all([Player.create(createOrigami, screen), loadDevices()]).then(([p]) => {
       player = p;
       p.findDevice = findDevice;
+      if (embedded && params.get('muted') === '1') p.setMuted(true);
       p.onFrame = size => {
         if (size && (size.x !== screenSize[0] || size.y !== screenSize[1]) && size.x > 0 && size.y > 0) {
           screenSize = [size.x, size.y];
@@ -184,7 +189,7 @@ const setMenuLabel = (id, text) => { $(id).querySelector('.menu-label').textCont
 
 function updateZoomUI() {
   const pct = effectiveZoomPercent();
-  fitBox.classList.toggle('actual', zoomPercent !== null);
+  fitBox.classList.toggle('actual', zoomPercent !== null && !embedFits);
   inMenu('zoom', () => showZoom(pct));
 }
 function showZoom(pct) {
@@ -200,7 +205,7 @@ const deviceName = device => (device.info && device.info.name) || formatDeviceLa
 
 // The frame for the device being played, shown or not, if it has one.
 function currentFrame() {
-  if (embedded || !current || !player || !player.device) return null;
+  if (!current || !player || !player.device) return null;
   return frameFor(player.device, screenSize, frameColors[player.device.key]);
 }
 
@@ -240,6 +245,20 @@ function animateFrame() {
   springFrame = requestAnimationFrame(step);
 }
 
+// The room an embed has around the device, in the prototype's points: none for a
+// screen alone, what the frame's picture needs past its edges, and more for a hand.
+function embedRoom(frame, on, hand) {
+  if (!frame) return [0, 0];
+  const [w, h] = screenSize, [top, left, bottom, right] = frame.insets;
+  const [iw, ih] = frame.angle ? [frame.image[1], frame.image[0]] : frame.image;
+  const x = Math.max(0, Math.abs(frame.centre[0] - (w + right - left) / 2) + (iw - w - left - right) / 2);
+  const y = Math.max(0, Math.abs(frame.centre[1] - (h + bottom - top) / 2) + (ih - h - top - bottom) / 2);
+  const held = frame.hand ? hand : 0;
+  // As far as the widest hand reaches past a phone, and no more than the picture has.
+  const reach = frame.hand ? Math.min(frame.hand.size[0] * 0.19, (frame.hand.size[0] - w - left - right) / 2) : 0;
+  return [x * on + (Math.max(x, reach) - x) * held, y * on + (Math.max(y, 48) - y) * held];
+}
+
 // Places the screen, and its device's frame around it: scaled down to fit the
 // window (never up past 1:1 unless zoomed), or at an explicit zoom percentage
 // with scrolling.
@@ -260,12 +279,14 @@ function layout() {
   // The scale, and the middle of the device, at rest with or without its frame
   // and a hand.
   const rest = (on, hand) => {
-    const fullW = w + (insets[1] + insets[3]) * on, fullH = h + (insets[0] + insets[2]) * on;
+    const [roomX, roomY] = embedded ? embedRoom(frame, on, hand) : [0, 0];
+    const fullW = w + (insets[1] + insets[3]) * on + roomX * 2, fullH = h + (insets[0] + insets[2]) * on + roomY * 2;
     // A held device is drawn smaller, to leave room for the hand.
     const near = embedded ? 0 : 28 + 8 * on, pad = near + (embedded ? 0 : 48 * hand);
     const scale = Math.max(0.05, zoomPercent !== null
       ? zoomPercent / 100
       : Math.min((availW - pad * 2) / fullW, (availH - pad * 2) / fullH, 1));
+    if (embedded) embedFits = fullW * scale <= availW + 1.5 && fullH * scale <= availH + 1.5;
     // Between the middle of the window and the middle of what the header leaves of
     // it, which look too high and too low, and a bit up from there, unless that is
     // too near the header. With no header it is simply in the middle.
@@ -415,7 +436,7 @@ function layoutHand(info, cx, cy, scale, held) {
     touchCursor.style.setProperty('--x', `${ev.clientX}px`);
     touchCursor.style.setProperty('--y', `${ev.clientY}px`);
     // The usual cursor carries on a little way below the header, except over the screen.
-    const on = headerHidden || touchCursor.classList.contains('down') || screen.contains(ev.target)
+    const on = headerHidden || embedded || touchCursor.classList.contains('down') || screen.contains(ev.target)
       || ev.clientY - viewer.getBoundingClientRect().top > HEADER_MARGIN;
     fitBox.classList.toggle('touching', on);
     touchCursor.classList.toggle('on', on);
@@ -805,7 +826,7 @@ async function open(name, bytes, source = null) {
   updateDeviceUI();
   saveSettings();
   p.start();
-  screen.focus({ preventScroll: true });
+  if (!embedded) screen.focus({ preventScroll: true }); // an embed leaves its page's focus alone
 
   // Say once what this player cannot draw in this prototype.
   setTimeout(() => {
@@ -1231,10 +1252,15 @@ function shareAddress(source, embed) {
   const u = new URL(home, location.origin);
   u.searchParams.set('file', source.file);
   if (params.has('production')) u.searchParams.set('production', '1');
+  writeSettings(u);
   if (embed) {
+    // An embed has no header or menu, so what else the menu sets goes with it too.
+    u.searchParams.delete('header');
     u.searchParams.set('embed', '1');
+    const { appearance } = document.documentElement.dataset;
+    if (appearance !== 'system') u.searchParams.set('appearance', appearance);
+    if (player.muted) u.searchParams.set('muted', '1');
   } else {
-    writeSettings(u);
     u.searchParams.set('header', 'none'); // a shared link is the prototype alone
   }
   return readable(u);
@@ -1286,11 +1312,16 @@ function showCopied(button, label) {
   }, 1500));
 }
 
-function embedCode(source, name, device) {
+// Sized to the device as it is shown: its frame, a hand and the zoom are allowed for.
+function embedCode(source, name) {
   const esc = t => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-  const w = Math.round(device.width), h = Math.round(device.height);
+  const frame = showFrame ? currentFrame() : null;
+  const [top, left, bottom, right] = frame ? frame.insets : [0, 0, 0, 0];
+  const [roomX, roomY] = embedRoom(frame, 1, showHand ? 1 : 0);
+  const size = points => Math.ceil(points * (zoomPercent === null ? 1 : zoomPercent / 100) - 0.01);
+  const w = size(screenSize[0] + left + right + roomX * 2), h = size(screenSize[1] + top + bottom + roomY * 2);
   return `<iframe src="${esc(shareAddress(source, true))}" width="${w}" height="${h}" `
-    + `title="${esc(name.replace(/\.origami$/i, ''))}" style="border:0" allow="autoplay; fullscreen"></iframe>`;
+    + `title="${esc(name.replace(/\.origami$/i, ''))}" style="border:0;color-scheme:light" allow="autoplay; fullscreen"></iframe>`;
 }
 
 function refreshShare() {
@@ -1301,7 +1332,7 @@ function refreshShare() {
   if (!source) return;
   // Shown once the link is known, so that nothing changes under the reader.
   const link = shareUrl = shareLink(source);
-  const code = embedCode(source, current.name, current.device);
+  const code = embedCode(source, current.name);
   shareEmbed = Promise.resolve(code);
   $('share-url').value = $('share-embed').value = '';
   $('share-links').classList.add('loading');

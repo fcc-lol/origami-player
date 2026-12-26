@@ -11,11 +11,17 @@ const PATIENCE = 5000;
 /** The code at the end of an address's path, or null. */
 export const codeIn = pathname => (CODE.exec(pathname) || [])[1] || null;
 
-function request(path, search = {}, options = {}) {
+async function request(path, search = {}, options = {}) {
   const host = useEmulators ? 'http://127.0.0.1:8085' : 'https://firestore.googleapis.com';
   const u = new URL(`${host}/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents/${path}`);
   for (const [name, value] of Object.entries({ ...search, key: firebaseConfig.apiKey })) u.searchParams.set(name, value);
-  return fetch(u, { ...options, signal: AbortSignal.timeout(PATIENCE) });
+  const ask = () => fetch(u, { ...options, signal: AbortSignal.timeout(PATIENCE) });
+  try {
+    return await ask();
+  } catch (err) {
+    if (err.name === 'TimeoutError') throw err; // waited for long enough
+    return ask(); // the connection dropped: a new one will usually do
+  }
 }
 
 /** The query a code stands for, or null if there is none. Throws if it cannot be asked. */
