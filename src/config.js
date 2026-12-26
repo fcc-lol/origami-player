@@ -1,25 +1,21 @@
-// Saving prototypes uses Firebase (Auth + Cloud Firestore). It is off in
-// production until `production` below holds a Firebase web app's config; the
-// page then shows sign-in, "Your prototypes" and automatic saving. These values
-// are not secrets: access is enforced by the rules in cloud/firestore.rules.
-//
-// const production = {
-//   apiKey: '…',
-//   authDomain: '<project>.firebaseapp.com',
-//   projectId: '<project>',
-//   appId: '…',
-// };
-const production = null;
+// Short links are kept in Cloud Firestore, in the Firebase project below. These
+// values are not secrets: access is enforced by the rules in cloud/firestore.rules.
+const production = {
+  apiKey: 'AIzaSyDHEA1p_xAP5UThcgbbOGV1gGXdVf9tEec',
+  authDomain: 'origami-player.firebaseapp.com',
+  projectId: 'origami-player',
+  appId: '1:900926629939:web:19bf80e9987e7fe60e9b46',
+};
 
-// On localhost, use the Firebase emulators (npm run emulators) automatically
-// while `production` is not configured, or whenever ?emulator is in the URL.
-// Pass ?offline to test the logged-out local-only mode without emulators.
+// On localhost, use the Firebase emulators (npm run emulators), so that nothing
+// tried there ends up in the real project. Pass ?production to use the real one,
+// or ?offline to go without either.
 const isLocalhost = ['localhost', '127.0.0.1'].includes(location.hostname);
 const searchParams = new URLSearchParams(location.search);
-export const useEmulators =
-  isLocalhost && !searchParams.has('offline') && (searchParams.has('emulator') || !production);
+const offline = isLocalhost && searchParams.has('offline');
+export const useEmulators = isLocalhost && !offline && !searchParams.has('production');
 
-export const firebaseConfig = useEmulators
+export const firebaseConfig = offline ? null : useEmulators
   ? {
       apiKey: 'demo-key',
       authDomain: 'demo-origami-player.firebaseapp.com',

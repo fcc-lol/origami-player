@@ -110,7 +110,7 @@ const production = {
 
 > **Note:** Firebase Web App config values are public identifiers (not secrets); data security is enforced by `cloud/firestore.rules` and Firebase Auth.
 >
-> Once `production` is set, local development on `localhost` will talk to your production project by default unless you pass `?emulator` in the URL (`http://localhost:5173/?emulator`) while running `npm run emulators`.
+> Local development on `localhost` uses the emulators (`npm run emulators`). Pass `?production` in the URL to use the real project instead, or `?offline` to go without either.
 
 ---
 
@@ -134,4 +134,4 @@ const production = {
 
 - **`auth/unauthorized-domain` on Google Sign-In**: Add your production hostname (without `https://` or port) under **Firebase Console → Authentication → Settings → Authorized domains**.
 - **`permission-denied` when saving or listing**: Confirm `cloud/firestore.rules` has been deployed to `<PROJECT_ID>` via Step 5.
-- **Local testing with emulators**: Run `npm run emulators` (requires Java 21+) and `npm run dev`, then open `http://localhost:5173/?emulator`.
+- **Local testing with emulators**: Run `npm run emulators` (requires Java 21+) and `npm run dev`, then open `http://localhost:5173/`.

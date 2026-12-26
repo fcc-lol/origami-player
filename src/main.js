@@ -1577,7 +1577,7 @@ const readable = u => u.href.replace(/%3A/gi, ':').replace(/%2F/gi, '/');
 function shareAddress(source, embed) {
   const u = new URL(location.pathname, location.origin);
   if (source.id) u.searchParams.set('p', source.id); else u.searchParams.set('file', source.file);
-  if (params.has('emulator')) u.searchParams.set('emulator', '1');
+  if (params.has('production')) u.searchParams.set('production', '1');
   if (embed) {
     u.searchParams.set('embed', '1');
   } else {
@@ -1590,10 +1590,10 @@ function shareAddress(source, embed) {
 // The link to copy: a short one, or the whole address where that cannot be had.
 async function shareLink(source) {
   const long = shareAddress(source, false), u = new URL(long);
-  u.searchParams.delete('emulator');
+  u.searchParams.delete('production');
   const code = await codeFor(u.searchParams.toString());
   if (!code) return long;
-  return `${location.origin}${location.pathname}${params.has('emulator') ? '?emulator=1' : ''}#${code}`;
+  return `${location.origin}${location.pathname}${params.has('production') ? '?production=1' : ''}#${code}`;
 }
 
 // Copies a link that is still being made. The browser is told at once, while it
