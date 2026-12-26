@@ -1,4 +1,4 @@
-// The account: logging in, its picture, and My Links, the links that were opened, or
+// The account: logging in, its picture, and My Prototypes, the links that were opened, or
 // copied from Share, while logged in. Each is kept in Firestore at users/<id>/links/<code>
 // as {name, query, kind, height, at}; what the short link itself needs is at links/<code>.
 import { firebaseConfig, useEmulators } from './config.js';
@@ -69,7 +69,7 @@ export function setUpAccount(page) {
 
   const ask = async (path, options) => {
     const r = await request(path, { ...options, token: await (await connect()).token() });
-    if (!r.ok) throw new Error(`My Links: ${r.status}`);
+    if (!r.ok) throw new Error(`My Prototypes: ${r.status}`);
     return r.json();
   };
   const save = ({ code, name, query, kind, height }) => ask(':commit', { body: { writes: [{
@@ -110,7 +110,7 @@ export function setUpAccount(page) {
       await save(entry);
     } catch (err) {
       console.warn(err);
-      if (entry.kind !== 'file') showShareNote('This link could not be saved to My Links.');
+      if (entry.kind !== 'file') showShareNote('This link could not be saved to My Prototypes.');
     }
   }
 
@@ -129,11 +129,11 @@ export function setUpAccount(page) {
     p.classList.toggle('error', !!problem);
     if (problem) p.textContent = problem;
     else if (user) p.replaceChildren();
-    else p.replaceChildren(textButton('Log in', () => signIn(showShareNote)), ' to keep a list of your links.');
+    else p.replaceChildren(textButton('Log in with Google', () => signIn(showShareNote)), ' to keep a list of your prototypes.');
   }
   $('share').addEventListener('close', () => showShareNote());
 
-  // ---- My Links ----
+  // ---- My Prototypes ----
 
   function button(className, label, run) {
     const b = document.createElement('button');
@@ -197,10 +197,10 @@ export function setUpAccount(page) {
       const links = await load();
       if (here !== asked) return;
       list.replaceChildren(...links.map(row));
-      if (!links.length) note.textContent = 'Links you open or share will be here.';
+      if (!links.length) note.textContent = 'Prototypes you open or share will be here.';
     } catch (err) {
       console.warn(err);
-      if (here === asked) note.textContent = 'Your links could not be loaded. Check your connection and try again.';
+      if (here === asked) note.textContent = 'Your prototypes could not be loaded. Check your connection and try again.';
     } finally {
       if (here === asked) dialog.classList.remove('loading');
     }

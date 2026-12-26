@@ -87,7 +87,7 @@ config is public by design; `cloud/firestore.rules` says what is allowed.
 Anyone can make a short link, without an account, and nobody can list, change or
 delete them. A code must be the start of its address's own SHA-256.
 
-## Accounts and My Links
+## Accounts and My Prototypes
 
 Signing in is with Google only, through Firebase Authentication (`src/account.js`,
 a script of its own that embeds and shared links never load). While logged in, each

@@ -100,10 +100,10 @@
     <div class="drop" id="drop">
       <svg class="drop-line" aria-hidden="true"><rect/></svg>
       <img class="file-icon" src="assets/file.png" draggable="false" width="96" height="96" alt="">
-      <p>Drop a .origami file here</p>
+      <p>Drop an Origami Studio file here</p>
       <div class="drop-actions">
-        <button type="button" class="btn primary" id="choose">Choose File</button>
-        <button type="button" class="btn" id="link-open">Open Link</button>
+        <button type="button" class="btn primary" id="link-open">Open Link</button>
+        <button type="button" class="btn" id="choose">Choose File</button>
       </div>
       <p class="status" id="status" role="status"></p>
     </div>
@@ -175,13 +175,13 @@
 
 <div class="menu" id="account-menu" popover role="group" aria-label="Account">
   <p class="menu-head"><span id="account-name"></span><span id="account-email"></span></p>
-  <button type="button" class="menu-item" id="my-links-open"><span class="menu-label">My Links</span></button>
+  <button type="button" class="menu-item" id="my-links-open"><span class="menu-label">My Prototypes</span></button>
   <button type="button" class="menu-item" id="sign-out"><span class="menu-label">Log Out</span></button>
 </div>
 
 <dialog class="dialog" id="my-links" closedby="any" aria-labelledby="my-links-title">
   <div class="dialog-head">
-    <h1 id="my-links-title" class="dialog-title" tabindex="-1" autofocus>My Links</h1>
+    <h1 id="my-links-title" class="dialog-title" tabindex="-1" autofocus>My Prototypes</h1>
     <button type="button" class="x" id="my-links-close" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10"/><path d="M17 7 7 17"/></svg></button>
   </div>
   <ul class="links" id="my-links-list"></ul>
