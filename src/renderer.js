@@ -82,6 +82,10 @@ const ELLIPSE = 1; // StandardShape
 const CAPS = ['butt', 'round', 'square'];
 const JOINS = ['miter', 'round', 'bevel'];
 
+// A spring settling around 1 is there: less than a shade of grey is not worth
+// drawing the layer apart for, which can change how a blur in it looks.
+const opacityOf = L => (L.opacity >= 0.996 ? '' : String(Math.max(0, L.opacity)));
+
 export const keyOf = layerPath => {
   const p = layerPath && layerPath.path;
   if (!p || !p.length) return '';
@@ -174,6 +178,7 @@ export class Renderer {
     this.maskOf = new Map(); // key of a layer in a mask's tree -> mask group
     this.videos = new Map(); // key -> node (video layers)
     this.blurs = new Set(); // nodes of blur layers
+    this.thinned = new Map(); // element -> the layer whose opacity it has by itself (see thinMaterials)
     this.flat = new Set(); // content drawn flat before it is turned (see fitBlurs)
     this.maskDefs = null; // holds the masks of single elements (see setMask)
     this.hierarchyFrame = -2;
@@ -447,7 +452,7 @@ export class Renderer {
     const s = el.style;
     s.width = px(w);
     s.height = px(h);
-    s.opacity = L.opacity >= 1 ? '' : Math.max(0, L.opacity);
+    s.opacity = opacityOf(L);
     s.mixBlendMode = L.blendMode ? BLEND[L.blendMode] || '' : '';
     // Core Animation orders sibling layers by depth; fractions of a point count.
     s.zIndex = L.position.z ? Math.max(-2e9, Math.min(2e9, Math.round(L.position.z * 1000))) : '';
@@ -866,6 +871,7 @@ export class Renderer {
       this.placeMask(mask);
       if (mask.spread) for (const h of mask.sub.maskedLayers) this.spreadMask(mask, h, IDENTITY);
     }
+    this.thinMaterials();
     const EPS = 0.01;
     const flat = new Set();
     for (const node of this.blurs) {
@@ -931,10 +937,59 @@ export class Renderer {
     this.flat = flat;
   }
 
+  // A layer that only holds a blur and its tint, as a material does, is faded by
+  // fading those instead: faded itself it would be drawn apart, the blur would have
+  // nothing behind it to work on, and it would snap in when the fade is over.
+  thinMaterials() {
+    const known = new Map();
+    const isMaterial = n => {
+      if (known.has(n)) return known.get(n);
+      const L = this.layers.get(n.key);
+      let yes = !!L && !L.blendMode && !n.b && !n.el.style.filter && !n.c.style.boxShadow;
+      if (yes && n.type !== T.PRIVATE_BLUR && n.type !== T.COLOR_FILL) {
+        const stops = (L.backgroundColor && L.backgroundColor.gradientStops) || [];
+        yes = n.type === T.DEFAULT && !L.contents && stops.every(s => s.color.w === 0) && holdsMaterial(n.c);
+      }
+      known.set(n, yes);
+      return yes;
+    };
+    const holdsMaterial = c => [...c.children].every(e => (e.__node ? isMaterial(e.__node)
+      : e.__mask ? e.__mask.spread && holdsMaterial(e) : !!e.__own));
+
+    const thin = new Map(); // element -> its opacity
+    const tops = new Set();
+    for (const node of this.blurs) {
+      let top = null;
+      for (let e = node.el; e && e !== this.root; e = e.parentElement) {
+        if (!e.__node) continue;
+        if (!isMaterial(e.__node)) break;
+        if (opacityOf(this.layers.get(e.__node.key))) top = e.__node;
+      }
+      if (top) tops.add(top);
+    }
+    const spread = (n, by) => {
+      const opacity = by * Math.min(1, Math.max(0, this.layers.get(n.key).opacity));
+      if (n.type === T.COLOR_FILL) { thin.set(n.el, opacity); return; }
+      thin.set(n.el, 1);
+      if (n.blurEl) { thin.set(n.blurEl, opacity); return; }
+      for (const e of n.c.querySelectorAll(':scope > .og-l, :scope > .og-mask, :scope > .og-mask > .og-l')) if (e.__node) spread(e.__node, opacity);
+    };
+    for (const top of tops) spread(top, 1);
+    for (const [el, node] of this.thinned) {
+      if (!thin.has(el)) el.style.opacity = el === node.el && this.layers.has(node.key) ? opacityOf(this.layers.get(node.key)) : '';
+    }
+    this.thinned = new Map();
+    for (const [el, opacity] of thin) {
+      el.style.opacity = opacity >= 0.996 ? '' : opacity;
+      this.thinned.set(el, el.__node || el.parentElement.parentElement.__node);
+    }
+  }
+
   // Whether a blur has only see-through content to work on. A layer that is faded,
   // blended or filtered is drawn apart from what is behind it, and a blur in it
   // sees no further than that: where that is not solid, the blurred copy would add
   // to it, and the layer would jump in brightness as it starts or stops fading.
+  // So is one with a blended layer right inside it, which blends with it alone.
   // `box` is the part of the blur that shows: [left, top, right, bottom].
   seesThrough(node, box) {
     const apart = n => {
@@ -956,6 +1011,7 @@ export class Renderer {
         const over = Math.max(0, Math.min(x1, x + n.w * a) - Math.max(x0, x)) * Math.max(0, Math.min(y1, y + n.h * d) - Math.max(y0, y));
         if (over >= 0.8 * (x1 - x0) * (y1 - y0)) return false;
       }
+      if ([...p.children].some(e => e.style.mixBlendMode)) return true;
       if (p.__mask) {
         if (!p.__mask.spread) return true;
         el = p;

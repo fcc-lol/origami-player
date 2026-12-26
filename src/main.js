@@ -730,6 +730,14 @@ function showLoading(name) {
   homeGone = new Promise(done => setTimeout(done, leaving ? 420 : 0));
   document.body.classList.add('ready');
 }
+// The spinner, if it has come to be seen, goes before the device comes in.
+async function fadeSpinner() {
+  const spinner = viewer.querySelector('.spinner'), { opacity } = getComputedStyle(spinner);
+  if (!Number(opacity)) return;
+  const fade = spinner.animate({ opacity: [opacity, 0] }, { duration: 200, easing: 'ease', fill: 'forwards' });
+  await fade.finished;
+  setTimeout(() => fade.cancel()); // by then it is put away
+}
 function stopLoading(playing) {
   if (!loading) return;
   loading = false;
@@ -831,13 +839,15 @@ async function open(name, bytes, source = null) {
     addressDevice = addressColor = null;
   }
   screenSize = [p.device.width, p.device.height];
-  document.title = `${displayName(name)} · Origami Player`;
+  document.title = displayName(name);
   $('doc-name').textContent = displayName(name);
   setStatus('');
   if (loading) {
     await loadDevices();
     await frameReady(p.device); // so that the device is there with what it plays
     await homeGone;
+    if (current !== entry) return;
+    await fadeSpinner();
     if (current !== entry) return;
     stopLoading(true);
   }
@@ -1228,6 +1238,16 @@ window.addEventListener('drop', ev => {
   else complain('That could not be read as a file. Save it to disk first, then drop it from there.');
 }, true);
 
+// The header is not as tall in a narrow window. One that is away has to be put away
+// by its new height, or what is left of it moves the device off the middle.
+new ResizeObserver(() => {
+  if (bar.hidden || document.body.style.getPropertyValue('--height') === `${bar.offsetHeight}px`) return;
+  bar.style.transition = 'none';
+  document.body.style.setProperty('--height', `${bar.offsetHeight}px`);
+  getComputedStyle(bar).marginTop; // takes effect before it can move again
+  bar.style.transition = '';
+  layout();
+}).observe(bar);
 new ResizeObserver(layout).observe(viewer);
 
 // The drop zone's outline holds a whole number of dashes at any size, so the
