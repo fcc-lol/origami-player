@@ -15,7 +15,7 @@
     try { choice = JSON.parse(localStorage.getItem('origami-player.appearance')) || choice; } catch {}
     const params = new URLSearchParams(location.search);
     // A short link in a frame is taken for an embed until it has been looked up.
-    if (params.has('embed') || (parent !== window && /\/[0-9a-f]{10}$/.test(location.pathname))) {
+    if ((params.has('embed') && params.get('embed') !== '0') || (parent !== window && /\/[0-9a-f]{10}$/.test(location.pathname))) {
       root.classList.add('embed');
       choice = ['light', 'dark'].includes(params.get('appearance')) ? params.get('appearance') : 'system';
     }
@@ -85,6 +85,7 @@
     </div>
   </div>
   <div class="bar-right">
+    <button type="button" class="btn primary" id="save-edit" hidden>Save</button>
     <button type="button" class="btn" id="share-open">Share</button>
     <button type="button" class="account-btn" popovertarget="account-menu" aria-label="Account" hidden></button>
   </div>
@@ -164,10 +165,12 @@
       <div class="copy-field" id="share-url" role="textbox" aria-readonly="true" aria-labelledby="share-url-label" tabindex="0"></div>
       <button type="button" class="btn primary" data-copy="share-url">Copy</button>
     </div>
+    <div id="share-embed-part">
     <p class="label" id="share-embed-label">Embed</p>
     <div class="copy-row">
       <div class="copy-field" id="share-embed" role="textbox" aria-readonly="true" aria-labelledby="share-embed-label" tabindex="0"></div>
       <button type="button" class="btn" data-copy="share-embed">Copy</button>
+    </div>
     </div>
     <p class="share-note" id="share-note" role="status"></p>
   </div>

@@ -20,6 +20,12 @@ const shortQuery = shortCode && await queryFor(shortCode).then(query => {
   return query;
 }, () => { shortProblem = 'Could not look up this link. Check your connection and try again.'; });
 const params = new URLSearchParams(shortQuery || location.search);
+// A short link can be shown the other way than it was made: /<code>?embed=1, or ?embed=0.
+if (shortQuery) {
+  const as = new URLSearchParams(location.search).get('embed');
+  if (as === '1') params.set('embed', '1');
+  else if (as === '0') { params.delete('embed'); params.set('header', 'none'); }
+}
 // The page's own address, which a short link's code comes after.
 const home = new URL('.', location.href).pathname;
 const embedded = params.has('embed');
@@ -61,6 +67,9 @@ if (params.has('frame')) {
 const headerLocked = params.get('header') === 'none';
 // Such a link stays short in the address, as nothing about it can be changed.
 let addressPinned = (headerLocked || embedded) && !!shortQuery;
+// The link from My Prototypes that is being edited, {code, saved}: what it was last saved as.
+let editing = !embedded && !shortQuery && params.has('file') && /^[0-9a-f]{10}$/.test(params.get('edit') || '') ? { code: params.get('edit'), saved: null } : null;
+let saving = false;
 let headerHidden = headerLocked || params.get('header') === '0';
 // The device and colour in the address are for the first file opened.
 let addressDevice = params.get('device'), addressColor = params.get('color');
@@ -805,7 +814,7 @@ async function open(name, bytes, source = null) {
   const entry = { name, bytes, source, device: result.device };
   current = entry;
   setAddress(source);
-  if (source) { forget(); keepOpened(name, source); } else if (!embedded) remember(name, bytes);
+  if (source) forget(); else if (!embedded) remember(name, bytes);
   if (addressDevice || addressColor) {
     await loadDevices();
     const info = findDevice(addressDevice);
@@ -828,6 +837,7 @@ async function open(name, bytes, source = null) {
   layout();
   updateDeviceUI();
   saveSettings();
+  if (source) keepOpened(name, source);
   p.start();
   if (!embedded) screen.focus({ preventScroll: true }); // an embed leaves its page's focus alone
   startShareLinks();
@@ -846,6 +856,8 @@ function setAddress(source) {
   if (addressPinned && source && source.file === params.get('file')) return;
   addressPinned = false;
   const u = new URL(location.href);
+  if (!source || source.file !== params.get('file')) { editing = null; u.searchParams.delete('edit'); }
+  updateSave();
   u.pathname = home;
   u.searchParams.delete('file');
   if (source) u.searchParams.set('file', source.file);
@@ -1243,6 +1255,7 @@ function writeSettings(u) {
   if (headerHidden) set('header', headerLocked ? 'none' : 0);
 }
 function saveSettings() {
+  updateSave();
   if (embedded || addressPinned) return;
   const u = new URL(location.href);
   writeSettings(u);
@@ -1308,10 +1321,10 @@ async function copyLink(link) {
 
 // A copy button shows a check for a moment, at the size it had.
 const copiedTimers = new WeakMap();
-function showCopied(button, label) {
+function showCopied(button, label, said = 'Copied') {
   clearTimeout(copiedTimers.get(button));
   if (!button.querySelector('svg')) button.style.width = getComputedStyle(button).width; // whole, though it is pressed in
-  button.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="sr-only" role="status">Copied</span>';
+  button.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="sr-only" role="status">' + said + '</span>';
   button.classList.add('copied');
   copiedTimers.set(button, setTimeout(() => {
     button.textContent = label;
@@ -1322,7 +1335,8 @@ function showCopied(button, label) {
 
 // An embed is as wide as where it is put, with the device in the middle, and as tall
 // as the device as it is shown: its frame, a hand and the zoom are allowed for.
-function embedHeight() {
+function embedHeight(alone = false) {
+  if (alone) return Math.ceil(screenSize[1]);
   const frame = showFrame ? currentFrame() : null;
   const [top, , bottom] = frame ? frame.insets : [0, 0, 0];
   const [, roomY] = embedRoom(frame, 1, showHand ? 1 : 0);
@@ -1334,8 +1348,35 @@ function embedCode(address, name, height) {
     + `title="${esc(displayName(name))}" style="border:0;color-scheme:light" allow="autoplay; fullscreen"></iframe>`;
 }
 
+let shareItem = null; // from My Prototypes, when that is what is shared
+function shareSaved(link) {
+  shareItem = link;
+  shareDialog.showModal();
+  refreshShare();
+}
+shareDialog.addEventListener('close', () => { shareItem = null; $('share-embed-part').hidden = false; });
+// One link does for both: it says how it is to be shown where that is not how it was made.
+function refreshSaved({ code, name, kind, height }) {
+  const as = embed => {
+    const u = new URL(addressFor(code));
+    if (embed !== (kind === 'embed')) u.searchParams.set('embed', embed ? '1' : '0');
+    return u.href;
+  };
+  $('share-links').hidden = false;
+  $('share-local').hidden = true;
+  $('share-links').classList.remove('loading');
+  $('share-embed-part').hidden = !height; // kept before its height was
+  $('share-url').textContent = as(false);
+  $('share-embed').textContent = embedCode(as(true), name, height);
+  shareUrl = Promise.resolve($('share-url').textContent);
+  shareEmbed = Promise.resolve($('share-embed').textContent);
+  for (const field of copyFields) field.scrollLeft = 0;
+}
+
 function refreshShare() {
-  if (!shareDialog.open || !current) return;
+  if (!shareDialog.open) return;
+  if (shareItem) { refreshSaved(shareItem); return; }
+  if (!current) return;
   const source = current.source;
   $('share-links').hidden = !source;
   $('share-local').hidden = !!source;
@@ -1367,27 +1408,75 @@ for (const field of copyFields) {
 
 // The account's list has the links opened in the player, and what was copied from here.
 const account = embedded || headerLocked ? null : setUpAccount({
-  addressFor, embedCode, copy: copyLink, showCopied, complain,
+  share: shareSaved, edit: editSaved, complain,
   linksChanged() { shareLinks.clear(); refreshShare(); },
 });
 function keepOpened(name, source) {
-  if (!account) return;
+  if (!account || editing) return;
   // A link to the prototype alone, as Share's is, with nothing set.
   const query = new URLSearchParams({ file: source.file, header: 'none' }).toString();
-  account.keep({ name: displayName(name), query, height: 0, kind: 'file' });
+  account.keep({ name: displayName(name), query, height: embedHeight(true), kind: 'file' });
 }
 async function keepLink(embed) {
-  if (!account || !current || !current.source) return;
-  const name = displayName(current.name), height = embed ? embedHeight() : 0;
+  if (!account || shareItem || !current || !current.source) return;
+  const name = displayName(current.name), height = embedHeight();
   const query = queryOf(shareAddress(current.source, embed));
   const code = codeIn(new URL(await shareLink(current.source, embed)).pathname);
   account.keep({ code, name, query, height, kind: embed ? 'embed' : 'link' });
 }
 
+// ---- editing a link from My Prototypes: ?edit=<code>, with Save where Share is ----
+
+const KEPT = ['header', 'embed', 'appearance', 'muted']; // of the link's, whatever the player is like
+function editSaved({ code, query }) {
+  const u = new URL(home, location.origin);
+  u.search = query;
+  for (const name of KEPT) u.searchParams.delete(name);
+  if (params.has('production')) u.searchParams.set('production', '1');
+  u.searchParams.set('edit', code);
+  location.assign(readable(u));
+}
+// What the menu sets.
+function editedQuery() {
+  const u = new URL(home, location.origin);
+  u.searchParams.set('file', current.source.file);
+  writeSettings(u);
+  u.searchParams.delete('header');
+  return u.searchParams.toString();
+}
+function updateSave() {
+  $('save-edit').hidden = !editing;
+  $('share-open').hidden = !!editing;
+  if (editing) $('save-edit').disabled = saving || !current || !current.source || editing.saved === editedQuery();
+}
+$('save-edit').onclick = async () => {
+  if (!account || !editing || saving) return;
+  const link = editing, now = editedQuery(), height = embedHeight();
+  saving = true;
+  updateSave();
+  try {
+    const old = await queryFor(link.code);
+    if (!old) { complain('This link was deleted, so it cannot be saved.'); return; }
+    if (editing !== link) return;
+    // The settings as they were when Save was pressed.
+    const query = new URLSearchParams(now), was = new URLSearchParams(old);
+    for (const name of KEPT) if (was.has(name)) query.set(name, was.get(name));
+    await account.change(link.code, query.toString(), height);
+    link.saved = now;
+    if (editing === link) showCopied($('save-edit'), 'Save', 'Saved');
+  } catch (err) {
+    console.warn(err);
+    complain('This link could not be saved. Check that you are signed in and try again.');
+  } finally {
+    saving = false;
+    updateSave();
+  }
+};
+
 // Share's links are made as soon as a prototype is in, and again when Share is pointed
 // at, for what has been changed since.
 function startShareLinks() {
-  if (!current || !current.source || loading || embedded || headerLocked) return;
+  if (!current || !current.source || loading || embedded || headerLocked || editing) return;
   shareLink(current.source, false);
   shareLink(current.source, true);
 }

@@ -16,8 +16,7 @@ let account = null; // the SDK's side (account.js), once it is asked for
 let waiting = []; // opened or copied while signed out: kept if someone signs in on this page
 
 /**
- * Sets it all up. `page` has what the player gives: addressFor(code),
- * embedCode(address, name, height), copy(text promise), showCopied(button, label), complain(text),
+ * Sets it all up. `page` has what the player gives: share(link), edit(link), complain(text),
  * linksChanged() for when Share's links have to be made again.
  */
 export function setUpAccount(page) {
@@ -91,6 +90,20 @@ export function setUpAccount(page) {
     { delete: documentName(`users/${user.id}/links/${code}`) },
     ...(own ? [{ update: { name: documentName(`links/${code}`), fields: { gone: { booleanValue: true } } } }] : []),
   ] } });
+  /** Makes a link of the account's own lead elsewhere. Throws if that cannot be done. */
+  async function change(code, query, height) {
+    if (!user) throw new Error('Signed out');
+    const { fields } = await ask(`users/${user.id}/links/${code}`);
+    await ask(':commit', { body: { writes: [
+      { update: { name: documentName(`links/${code}`), fields: { query: { stringValue: query }, owner: { stringValue: user.id } } } },
+      {
+        update: { name: documentName(`users/${user.id}/links/${code}`), fields: {
+          ...fields, query: { stringValue: query }, height: { integerValue: String(height) },
+        } },
+        updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }],
+      },
+    ] } });
+  }
   /** Who a new link is for: {id, token}, or null if no one is signed in. */
   async function owner() {
     if (!user) return null;
@@ -168,20 +181,28 @@ export function setUpAccount(page) {
   function row(link) {
     const li = document.createElement('li');
     const text = document.createElement('div'), name = document.createElement('p'), url = document.createElement('p');
-    const address = page.addressFor(link.code);
     text.className = 'link-text';
     name.className = 'link-name';
     name.textContent = link.name;
     url.className = 'link-url';
-    url.textContent = address.replace(/^https?:\/\//, '');
+    url.textContent = link.code;
     text.append(name, url);
-    const copy = button('btn', 'Copy', async b => {
+    const share = button('btn', 'Share', () => page.share(link));
+    share.setAttribute('aria-label', `Share ${link.name}`);
+    const edit = button('btn', 'Edit', async () => {
+      edit.disabled = true;
+      note.textContent = '';
       try {
-        await page.copy(Promise.resolve(link.kind === 'embed' ? page.embedCode(address, link.name, link.height) : address));
-        page.showCopied(b, 'Copy');
-      } catch (err) { console.warn(err); note.textContent = 'Your browser did not allow copying.'; }
+        if (!await isShared(link.code, link.query, user.id)) { page.edit(link); return; }
+        note.textContent = 'This link was made without an account, so it cannot be edited.';
+      } catch (err) {
+        console.warn(err);
+        note.textContent = 'This link could not be opened. Try again.';
+      } finally {
+        edit.disabled = false;
+      }
     });
-    copy.setAttribute('aria-label', `Copy ${link.name}`);
+    edit.setAttribute('aria-label', `Edit ${link.name}`);
     const del = button('btn destructive', 'Delete', async () => {
       del.disabled = true;
       note.textContent = '';
@@ -203,7 +224,10 @@ export function setUpAccount(page) {
       else if (!next) note.textContent = NONE;
     });
     del.setAttribute('aria-label', `Delete ${link.name}`);
-    li.append(text, copy, del);
+    const buttons = document.createElement('div');
+    buttons.className = 'link-buttons';
+    buttons.append(share, edit, del);
+    li.append(text, buttons);
     return li;
   }
 
@@ -250,5 +274,5 @@ export function setUpAccount(page) {
   show(known && known.id && known.name ? known : null);
   // Loaded ahead, or the browser may not take Google's window for the click's doing.
   setTimeout(() => connect().catch(() => {}), known ? 0 : 1500);
-  return { keep, owner, get account() { return connect(); } };
+  return { keep, change, owner, get account() { return connect(); } };
 }

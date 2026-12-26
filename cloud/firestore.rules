@@ -5,7 +5,10 @@ service cloud.firestore {
     function codeOf(text) {
       return hashing.sha256(text).toHexString().lower()[0:10];
     }
-    // The code of an account's own link.
+    function isAddress(query) {
+      return query is string && query.size() <= 4000 && query.matches('^file=[^ ]+$');
+    }
+    // The code of an account's own link, as it is made.
     function ownCode(link) {
       return codeOf(request.auth.uid + ' ' + string(link.n) + ' ' + link.query);
     }
@@ -13,14 +16,13 @@ service cloud.firestore {
     // Short links (/<code>): the player's address query, under the start of its
     // own SHA-256, or of its account's id, a number and it. Anyone can make the
     // first kind, without an account, and anyone with the code can get either.
-    // None can be listed or changed, but an account can turn its own into
-    // {gone: true}, which is for good: the code is never used again. One of the first
-    // kind can be given to an account with {owner}, but only from the console.
+    // None can be listed. An account can change where its own leads, which leaves
+    // {query, owner}, or turn it into {gone: true}, which is for good: the code is
+    // never used again. One of the first kind can be given to an account with
+    // {owner}, but only from the console.
     match /links/{code} {
       allow get: if true;
-      allow create: if request.resource.data.query is string
-        && request.resource.data.query.size() <= 4000
-        && request.resource.data.query.matches('^file=[^ ]+$')
+      allow create: if isAddress(request.resource.data.query)
         && ((request.resource.data.keys().hasOnly(['query'])
             && code == codeOf(request.resource.data.query))
           || (request.auth != null
@@ -29,11 +31,17 @@ service cloud.firestore {
             && code == ownCode(request.resource.data)));
       // Again is fine: the page asks twice if the connection drops.
       allow update: if request.auth != null
-        && request.resource.data.keys().hasOnly(['gone'])
-        && request.resource.data.gone == true
-        && (resource.data.get('gone', false) == true
-          || resource.data.get('owner', '') == request.auth.uid
-          || ('n' in resource.data && code == ownCode(resource.data)));
+        && ((request.resource.data.keys().hasOnly(['gone'])
+            && request.resource.data.gone == true
+            && (resource.data.get('gone', false) == true || isMine()))
+          || (request.resource.data.keys().hasOnly(['query', 'owner'])
+            && isAddress(request.resource.data.query)
+            && request.resource.data.owner == request.auth.uid
+            && isMine()));
+      function isMine() {
+        return resource.data.get('owner', '') == request.auth.uid
+          || ('n' in resource.data && code == ownCode(resource.data));
+      }
     }
 
     // My Links: the links an account opened or shared, for its own eyes only.

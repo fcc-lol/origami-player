@@ -231,7 +231,7 @@ main { flex: 1; min-height: 0; position: relative; display: flex; }
    in the same place, so only what is around it fades. */
 .welcome:not(.leaving) :is(.home-bar > :not(.account-btn), .drop) { animation: show-home 0.3s ease; }
 @keyframes show-home { from { opacity: 0; } }
-body.going-home :is(.bar-left, .bar-file, #share-open, .viewer, .toast) { opacity: 0; transition: opacity 0.25s ease; }
+body.going-home :is(.bar-left, .bar-file, #save-edit, #share-open, .viewer, .toast) { opacity: 0; transition: opacity 0.25s ease; }
 body.going-home :is(.bar, .viewer, .toast) { pointer-events: none; }
 /* On the way out, over the player and where it was. */
 .welcome.leaving { position: fixed; inset: 0; z-index: 5; opacity: 0; pointer-events: none; animation: leave 0.25s ease; }
@@ -465,12 +465,12 @@ dialog::backdrop {
    short of. */
 .copy-row .copy-field {
   overflow: auto hidden; scrollbar-width: none; overscroll-behavior-x: contain;
-  line-height: 36px; white-space: pre; cursor: text;
+  padding-block: 7px; line-height: 22px; white-space: pre; cursor: text; /* a selection is as tall as the line */
   user-select: text; -webkit-user-select: text;
 }
 .dialog-title:focus { outline: none; }
 #share-links .label { line-height: 22px; margin-top: 20px; margin-bottom: 8px; }
-#share-links .label:first-child { margin-top: 0; }
+#share-links > .label:first-child { margin-top: 0; }
 /* Until the link is made: a bar where the text will be. A quick one shows none. */
 #share-links .copy-row { position: relative; }
 #share-links.loading .copy-row::before {
@@ -522,7 +522,8 @@ dialog::backdrop {
 .link-text p { width: fit-content; max-width: 100%; cursor: text; user-select: text; -webkit-user-select: text; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 22px; }
 .link-name { font-weight: 600; }
 .link-url { color: var(--ink-2); }
-.links .btn { flex: none; }
+.link-buttons { flex: none; display: flex; gap: 8px; }
+.links .btn { min-width: 0; padding: 0 16px; }
 #my-links-note { margin-top: 0; }
 .links:not(:empty) + #my-links-note { margin-top: 16px; }
 /* Where the first links will be. */
@@ -537,6 +538,8 @@ dialog::backdrop {
   .bar { padding: 16px 16px 0; }
   .menu:not(.submenu) { top: 58px; }
   .welcome { padding: 16px; gap: 16px; }
+  .links li { flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 0; }
+  .link-text { width: 100%; }
 }
 
 /* ---- embedded (?embed): the prototype alone, filling the frame ---- */
