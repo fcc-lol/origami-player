@@ -28,8 +28,17 @@ async function hash(text) {
   return Array.from(digest, b => b.toString(16).padStart(2, '0')).join('').slice(0, CODE_LENGTH);
 }
 
-/** Whether a link was made signed out: it is no one's, and cannot be deleted. */
-export const isShared = async (code, query) => code === await hash(query);
+/**
+ * Whether a link was made signed out: it is no one's, and cannot be deleted, unless
+ * it was given to the account since (its {owner}, which only the project can set).
+ */
+export async function isShared(code, query, id) {
+  if (code !== await hash(query)) return false;
+  const r = await request(`links/${code}`);
+  if (r.status === 404) return true;
+  if (!r.ok) throw new Error(`Short link: ${r.status}`);
+  return (await r.json()).fields.owner?.stringValue !== id;
+}
 
 /**
  * Keeps the query and returns its code, or null if that cannot be done. The link is

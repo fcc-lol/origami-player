@@ -14,7 +14,8 @@ service cloud.firestore {
     // own SHA-256, or of its account's id, a number and it. Anyone can make the
     // first kind, without an account, and anyone with the code can get either.
     // None can be listed or changed, but an account can turn its own into
-    // {gone: true}, which is for good: the code is never used again.
+    // {gone: true}, which is for good: the code is never used again. One of the first
+    // kind can be given to an account with {owner}, but only from the console.
     match /links/{code} {
       allow get: if true;
       allow create: if request.resource.data.query is string
@@ -31,6 +32,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['gone'])
         && request.resource.data.gone == true
         && (resource.data.get('gone', false) == true
+          || resource.data.get('owner', '') == request.auth.uid
           || ('n' in resource.data && code == ownCode(resource.data)));
     }
 

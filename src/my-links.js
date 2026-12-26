@@ -186,7 +186,7 @@ export function setUpAccount(page) {
       note.textContent = '';
       let stillWorks;
       try {
-        stillWorks = await isShared(link.code, link.query);
+        stillWorks = await isShared(link.code, link.query, user.id);
         await remove(link.code, !stillWorks);
       } catch (err) {
         console.warn(err);

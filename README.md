@@ -87,7 +87,8 @@ config is public by design; `cloud/firestore.rules` says what is allowed.
 Anyone can make a short link, without an account, and nobody can list or change
 them. A code must be the start of its address's own SHA-256, or, for a link made while
 signed in, of the account's id, a number and the address. Only the second kind can be
-deleted, and only by its account; its code is never used again.
+deleted, and only by its account; its code is never used again. To give one of the first
+kind to an account, set `owner` to the account's id in the link's document, in the console.
 
 ## Accounts and My Prototypes
 
