@@ -16,7 +16,7 @@ let account = null; // the SDK's side (account.js), once it is asked for
 let waiting = []; // opened or copied while signed out: kept if someone signs in on this page
 
 /**
- * Sets it all up. `page` has what the player gives: share(link), edit(link), complain(text),
+ * Sets it all up. `page` has what the player gives: share(link), edit(link), isEditing(code), deleted(code), complain(text),
  * linksChanged() for when Share's links have to be made again.
  */
 export function setUpAccount(page) {
@@ -185,7 +185,8 @@ export function setUpAccount(page) {
     name.className = 'link-name';
     name.textContent = link.name;
     url.className = 'link-url';
-    url.textContent = link.code;
+    const open = page.isEditing(link.code);
+    url.textContent = open ? `This Prototype · ${link.code}` : link.code;
     text.append(name, url);
     const share = button('btn', 'Share', () => page.share(link));
     share.setAttribute('aria-label', `Share ${link.name}`);
@@ -216,6 +217,7 @@ export function setUpAccount(page) {
         note.textContent = 'This link could not be deleted. Try again.';
         return;
       }
+      page.deleted(link.code);
       page.linksChanged();
       const next = li.nextElementSibling || li.previousElementSibling;
       li.remove();
@@ -226,7 +228,7 @@ export function setUpAccount(page) {
     del.setAttribute('aria-label', `Delete ${link.name}`);
     const buttons = document.createElement('div');
     buttons.className = 'link-buttons';
-    buttons.append(share, edit, del);
+    buttons.append(share, ...(open ? [] : [edit]), del);
     li.append(text, buttons);
     return li;
   }

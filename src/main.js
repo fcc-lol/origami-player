@@ -1423,7 +1423,16 @@ for (const field of copyFields) {
 
 // The account's list has the links opened in the player, and what was copied from here.
 const account = embedded || headerLocked ? null : setUpAccount({
-  share: shareSaved, edit: editSaved, complain,
+  share: shareSaved, edit: editSaved, isEditing: code => !!editing && editing.code === code,
+  deleted(code) {
+    if (toSave && toSave.code === code) toSave = null;
+    if (!editing || editing.code !== code) return;
+    editing = null; // it plays on, as any other prototype
+    const u = new URL(location.href);
+    u.searchParams.delete('edit');
+    history.replaceState(null, '', readable(u));
+  },
+  complain,
   linksChanged() { shareLinks.clear(); refreshShare(); },
 });
 function keepOpened(name, source) {
