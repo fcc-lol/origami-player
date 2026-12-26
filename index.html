@@ -14,7 +14,8 @@
     let choice = 'system';
     try { choice = JSON.parse(localStorage.getItem('origami-player.appearance')) || choice; } catch {}
     const params = new URLSearchParams(location.search);
-    if (params.has('embed')) {
+    // A short link in a frame is taken for an embed until it has been looked up.
+    if (params.has('embed') || (parent !== window && /\/[0-9a-f]{10}$/.test(location.pathname))) {
       root.classList.add('embed');
       choice = ['light', 'dark'].includes(params.get('appearance')) ? params.get('appearance') : 'system';
     }

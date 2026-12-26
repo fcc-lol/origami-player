@@ -60,8 +60,8 @@ are built from origami-oss's device bundles and committed; to rebuild them
   this, so every sample has a link.
 - `/<code>` is a short link: the ten-character code stands for one of the
   addresses here, kept in Firestore at `links/<code>`. **Share**
-  gives these, always with the header hidden (`header=none`). If Firestore
-  cannot be reached, it gives the whole address.
+  gives these: its link has the header hidden (`header=none`), and its embed code
+  has `embed=1`. If Firestore cannot be reached, it gives the whole address.
 - Adding `&embed=1` shows the prototype with no toolbar, on a clear background, for
   iframes. It takes all the settings below but `header`, and also `&appearance=light` or
   `dark` (the system's without it) and `&muted=1`. It ignores what the browser

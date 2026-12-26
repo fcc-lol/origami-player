@@ -24,6 +24,8 @@ const home = new URL('.', location.href).pathname;
 const embedded = params.has('embed');
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 document.body.classList.toggle('embed', embedded);
+document.documentElement.classList.toggle('embed', embedded); // index.html could only guess, for a short link
+if (embedded && shortQuery) window.setAppearance(/^(light|dark)$/.test(params.get('appearance')) ? params.get('appearance') : 'system');
 
 const $ = id => document.getElementById(id);
 const bar = $('bar'), welcome = $('welcome'), viewer = $('viewer'), screen = $('screen'), fitBox = $('fit-box');
@@ -57,7 +59,7 @@ if (params.has('frame')) {
 // the header cannot be brought back there, and the shortcuts are off. In one's own address it is ?header=0.
 const headerLocked = params.get('header') === 'none';
 // Such a link stays short in the address, as nothing about it can be changed.
-let addressPinned = headerLocked && !!shortQuery;
+let addressPinned = (headerLocked || embedded) && !!shortQuery;
 let headerHidden = headerLocked || params.get('header') === '0';
 // The device and colour in the address are for the first file opened.
 let addressDevice = params.get('device'), addressColor = params.get('color');
@@ -1269,8 +1271,8 @@ function shareAddress(source, embed) {
 // The link to copy: a short one, or the whole address where that cannot be had.
 // Kept once made, so that what pointing at Share began is there for the click.
 const shareLinks = new Map(); // by whole address, as promises
-function shareLink(source) {
-  const long = shareAddress(source, false);
+function shareLink(source, embed) {
+  const long = shareAddress(source, embed);
   if (!shareLinks.has(long)) {
     shareLinks.set(long, makeLink(long).then(link => {
       if (link === long) shareLinks.delete(long); // to be tried again next time
@@ -1314,13 +1316,13 @@ function showCopied(button, label) {
 
 // As wide as where it is put, with the device in the middle, and as tall as the
 // device as it is shown: its frame, a hand and the zoom are allowed for.
-function embedCode(source, name) {
+function embedCode(address, name) {
   const esc = t => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   const frame = showFrame ? currentFrame() : null;
   const [top, , bottom] = frame ? frame.insets : [0, 0, 0];
   const [, roomY] = embedRoom(frame, 1, showHand ? 1 : 0);
   const h = Math.ceil((screenSize[1] + top + bottom + roomY * 2) * (zoomPercent === null ? 1 : zoomPercent / 100) - 0.01);
-  return `<iframe src="${esc(shareAddress(source, true))}" width="100%" height="${h}" `
+  return `<iframe src="${esc(address)}" width="100%" height="${h}" `
     + `title="${esc(name.replace(/\.origami$/i, ''))}" style="border:0;color-scheme:light" allow="autoplay; fullscreen"></iframe>`;
 }
 
@@ -1331,22 +1333,30 @@ function refreshShare() {
   $('share-local').hidden = !!source;
   if (!source) return;
   // Shown once the link is known, so that nothing changes under the reader.
-  const link = shareUrl = shareLink(source);
-  const code = embedCode(source, current.name);
-  shareEmbed = Promise.resolve(code);
+  const { name } = current;
+  const link = shareUrl = shareLink(source, false);
+  const code = shareEmbed = shareLink(source, true).then(address => embedCode(address, name));
   $('share-url').value = $('share-embed').value = '';
   $('share-links').classList.add('loading');
-  link.then(text => {
+  Promise.all([link, code]).then(([text, embed]) => {
     if (shareUrl !== link) return;
     $('share-links').classList.remove('loading');
     $('share-url').value = text;
-    $('share-embed').value = code;
+    $('share-embed').value = embed;
+    for (const field of document.querySelectorAll('#share-links input')) field.scrollLeft = 0;
   });
 }
 
-// Pointing at Share is enough to start on its link.
+// The dots at the end of a long link are for when it is at its start.
+for (const field of document.querySelectorAll('.copy-row input')) {
+  field.addEventListener('scroll', () => field.classList.toggle('scrolled', field.scrollLeft > 0));
+}
+
+// Pointing at Share is enough to start on its links.
 $('share-open').onpointerenter = $('share-open').onfocus = () => {
-  if (current && current.source && !loading) shareLink(current.source);
+  if (!current || !current.source || loading) return;
+  shareLink(current.source, false);
+  shareLink(current.source, true);
 };
 $('share-open').onclick = () => {
   setShareStatus('');

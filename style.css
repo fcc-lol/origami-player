@@ -451,6 +451,8 @@ dialog::backdrop {
   background: var(--fill); color: var(--ink);
   font: var(--fs)/1.45 var(--ui); text-overflow: ellipsis;
 }
+/* The dots stay put while the text moves, and would hide the rest of it. */
+.copy-row input.scrolled { text-overflow: clip; }
 .dialog-title:focus { outline: none; }
 #share-links label { margin-top: 20px; margin-bottom: 8px; }
 #share-links label:first-child { margin-top: 0; }
