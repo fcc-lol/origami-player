@@ -179,6 +179,7 @@ export class Renderer {
     this.videos = new Map(); // key -> node (video layers)
     this.blurs = new Set(); // nodes of blur layers
     this.thinned = new Map(); // element -> the layer whose opacity it has by itself (see thinMaterials)
+    this.thinFills = new Set(); // layers whose own fill is faded with them
     this.flat = new Set(); // content drawn flat before it is turned (see fitBlurs)
     this.maskDefs = null; // holds the masks of single elements (see setMask)
     this.hierarchyFrame = -2;
@@ -937,52 +938,98 @@ export class Renderer {
     this.flat = flat;
   }
 
-  // A layer that only holds a blur and its tint, as a material does, is faded by
-  // fading those instead: faded itself it would be drawn apart, the blur would have
-  // nothing behind it to work on, and it would snap in when the fade is over.
+  // A layer with a blur in it is faded by fading what it holds, each on its own:
+  // faded itself it would be drawn apart, the blur would have nothing behind it to
+  // work on, and it would snap in when the fade is over. That is not for a layer
+  // whose contents hide each other, which would show through one another half faded.
   thinMaterials() {
+    const holding = new Set(); // the layers and masks with a blur somewhere in them
+    const fading = new Set(); // blurs in a layer that is fading
+    for (const node of this.blurs) {
+      for (let e = node.el; e && e !== this.root; e = e.parentElement) {
+        if (e.__node && e.__node !== node && opacityOf(this.layers.get(e.__node.key))) fading.add(node);
+        if (e.__node || e.__mask) holding.add(e);
+      }
+    }
+    const solids = new Map();
+    const solidIn = n => { // how many pictures and plain fills a layer draws, up to two
+      if (solids.has(n)) return solids.get(n);
+      let count = n.solid ? 1 : 0;
+      for (const e of n.c.querySelectorAll('.og-l')) {
+        if (count > 1) break;
+        if (e.__node && e.__node.solid) count++;
+      }
+      solids.set(n, count);
+      return count;
+    };
     const known = new Map();
-    const isMaterial = n => {
+    const canSplit = n => {
       if (known.has(n)) return known.get(n);
       const L = this.layers.get(n.key);
-      let yes = !!L && !L.blendMode && !n.b && !n.el.style.filter && !n.c.style.boxShadow;
-      if (yes && n.type !== T.PRIVATE_BLUR && n.type !== T.COLOR_FILL) {
-        const stops = (L.backgroundColor && L.backgroundColor.gradientStops) || [];
-        yes = n.type === T.DEFAULT && !L.contents && stops.every(s => s.color.w === 0) && holdsMaterial(n.c);
+      let yes = !!L && !L.blendMode && !n.el.style.filter;
+      if (yes && !n.blurEl) {
+        yes = n.type === T.DEFAULT && !n.b && !L.contents && !n.c.style.boxShadow && !n.c.style.transformStyle
+          && solidIn(n) < 2 && holdsParts(n.c);
       }
       known.set(n, yes);
       return yes;
     };
-    const holdsMaterial = c => [...c.children].every(e => (e.__node ? isMaterial(e.__node)
-      : e.__mask ? e.__mask.spread && holdsMaterial(e) : !!e.__own));
+    const holdsParts = c => [...c.children].every(e => {
+      if (e.style.mixBlendMode) return false;
+      if (!holding.has(e)) return !!e.__node || !!e.__own || !!e.__mask;
+      return e.__node ? canSplit(e.__node) : e.__mask.spread && holdsParts(e);
+    });
 
     const thin = new Map(); // element -> its opacity
+    const fills = new Map(); // layer -> the opacity of its own fill
     const tops = new Set();
-    for (const node of this.blurs) {
+    for (const node of fading) {
       let top = null;
       for (let e = node.el; e && e !== this.root; e = e.parentElement) {
         if (!e.__node) continue;
-        if (!isMaterial(e.__node)) break;
+        if (!canSplit(e.__node)) break;
         if (opacityOf(this.layers.get(e.__node.key))) top = e.__node;
       }
       if (top) tops.add(top);
     }
-    const spread = (n, by) => {
+    const split = (n, by) => {
       const opacity = by * Math.min(1, Math.max(0, this.layers.get(n.key).opacity));
-      if (n.type === T.COLOR_FILL) { thin.set(n.el, opacity); return; }
+      if (!holding.has(n.el)) { thin.set(n.el, opacity); return; }
       thin.set(n.el, 1);
-      if (n.blurEl) { thin.set(n.blurEl, opacity); return; }
-      for (const e of n.c.querySelectorAll(':scope > .og-l, :scope > .og-mask, :scope > .og-mask > .og-l')) if (e.__node) spread(e.__node, opacity);
+      fills.set(n, opacity);
+      if (n.blurEl) thin.set(n.blurEl, opacity);
+      splitParts(n.c, opacity);
     };
-    for (const top of tops) spread(top, 1);
+    const splitParts = (c, by) => {
+      for (const e of c.children) {
+        if (e.__node) split(e.__node, by);
+        else if (e.__mask && holding.has(e)) splitParts(e, by);
+        else if (e.__mask) thin.set(e, by);
+      }
+    };
+    for (const top of tops) split(top, 1);
+
     for (const [el, node] of this.thinned) {
-      if (!thin.has(el)) el.style.opacity = el === node.el && this.layers.has(node.key) ? opacityOf(this.layers.get(node.key)) : '';
+      if (!thin.has(el)) el.style.opacity = node && el === node.el && this.layers.has(node.key) ? opacityOf(this.layers.get(node.key)) : '';
     }
     this.thinned = new Map();
     for (const [el, opacity] of thin) {
       el.style.opacity = opacity >= 0.996 ? '' : opacity;
-      this.thinned.set(el, el.__node || el.parentElement.parentElement.__node);
+      this.thinned.set(el, el.__node);
     }
+    for (const n of this.thinFills) if (!fills.has(n) && this.layers.has(n.key)) this.fadeFill(n, 1);
+    this.thinFills = new Set(fills.keys());
+    for (const [n, opacity] of fills) this.fadeFill(n, opacity);
+  }
+
+  fadeFill(node, by) {
+    const fill = this.layers.get(node.key).backgroundColor;
+    if (!fill || !fill.gradientStops) return;
+    const faded = by >= 0.996 ? fill : {
+      ...fill,
+      gradientStops: fill.gradientStops.map(s => ({ ...s, color: { x: s.color.x, y: s.color.y, z: s.color.z, w: s.color.w * by } })),
+    };
+    this.setBackground(node.c, [cssPaintImage(faded, node.w, node.h)], ['100% 100%'], ['no-repeat'], ['0 0']);
   }
 
   // Whether a blur has only see-through content to work on. A layer that is faded,
