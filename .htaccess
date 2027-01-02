@@ -2,6 +2,11 @@ AddType application/wasm .wasm
 AddType application/octet-stream .origami
 AddOutputFilterByType DEFLATE application/wasm application/javascript text/css text/html application/json
 
+# The page is asked for afresh each time, as it names the version of everything else.
+<FilesMatch "\.html$">
+  Header set Cache-Control "no-cache"
+</FilesMatch>
+
 RewriteEngine On
 RewriteBase /
 

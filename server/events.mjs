@@ -24,44 +24,47 @@ export function events({ post, emulators = false }) {
   async function ask(url, options) {
     const r = await fetch(url, { ...options, signal: AbortSignal.timeout(10000) });
     if (r.status >= 500) throw new Error(`Firebase: ${r.status}`);
+    if (!r.ok) console.log(`Firebase: ${r.status} ${(await r.text()).match(/"(?:message|status)": *"([^"]*)/)?.[1] || ''}`);
     return r.ok ? r.json() : null;
   }
 
+  // Says what became of an event, for the log: no names, as those are only for the channel.
   async function sayOnce(key, id, text) {
     const now = Date.now();
     for (const [k, time] of said) if (now - time > 2 * RECENT) said.delete(k);
     for (const [k, times] of counts) if (now - times.at(-1) > 3600e3) counts.delete(k);
-    if (said.has(key)) return;
+    if (said.has(key)) return 'said already';
     const times = (counts.get(id) || []).filter(time => now - time < 3600e3);
-    if (times.length >= HOURLY) return;
+    if (times.length >= HOURLY) return 'too many from this account';
     said.set(key, now);
     counts.set(id, [...times, now]);
     try { await post(text); } catch (err) { said.delete(key); throw err; }
+    return 'posted';
   }
 
   async function take({ event, token, code }) {
-    if (typeof token !== 'string' || !['signin', 'added'].includes(event)) return;
+    if (typeof token !== 'string' || !['signin', 'added'].includes(event)) return 'not an event';
     const found = await ask(`${auth}/v1/accounts:lookup?key=${apiKey}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: token }),
     });
     const user = found?.users?.[0];
-    if (!user) return;
+    if (!user) return 'no such account';
     const who = `**${plain(user.displayName || 'Someone')}**`;
 
     if (event === 'signin') {
       const at = Number(user.lastLoginAt);
-      if (!isRecent(at)) return;
+      if (!isRecent(at)) return 'signed in a while ago';
       const isNew = at - Number(user.createdAt) < 10000;
-      await sayOnce(`signin ${user.localId} ${at}`, user.localId, `${who} ${isNew ? 'signed up for' : 'signed in to'} Origami Player`);
-      return;
+      return sayOnce(`signin ${user.localId} ${at}`, user.localId, `${who} ${isNew ? 'signed up for' : 'signed in to'} Origami Player`);
     }
-    if (!/^[0-9a-f]{10}$/.test(code)) return;
+    if (!/^[0-9a-f]{10}$/.test(code)) return 'not a code';
     const link = await ask(
       `${firestore}/v1/projects/${projectId}/databases/(default)/documents/users/${user.localId}/links/${code}`,
       { headers: { Authorization: `Bearer ${token}` } },
     );
-    if (!link || !isRecent(Date.parse(link.createTime))) return;
-    await sayOnce(`added ${user.localId} ${code}`, user.localId,
+    if (!link) return 'not in the list';
+    if (!isRecent(Date.parse(link.createTime))) return 'in the list already';
+    return sayOnce(`added ${user.localId} ${code}`, user.localId,
       `${who} added a prototype: **${plain(link.fields.name.stringValue)}**\n${SITE}/${code}`);
   }
 
@@ -77,7 +80,8 @@ export function events({ post, emulators = false }) {
       let message;
       try { message = JSON.parse(body); } catch {}
       if (!message || typeof message !== 'object') { answer(400); return; }
-      await take(message);
+      const outcome = await take(message);
+      console.log(`${new Date().toISOString()} ${['signin', 'added'].includes(message.event) ? message.event : '?'}: ${outcome}`);
       answer(204); // whether or not it was news
     } catch (err) {
       console.error(err);
