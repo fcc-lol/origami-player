@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
+import { events } from './server/events.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, 'dist');
@@ -65,9 +66,13 @@ if (dev) {
   fs.watch(here, (event, file) => { if (file === 'index.html' || file === 'style.css') changed(event, file); });
 }
 
+// What would be said in Discord, for the emulators' accounts, is only printed.
+const event = events({ emulators: true, post: async text => console.log(`[discord] ${text}`) });
+
 http.createServer(async (req, res) => {
   let rel;
   try { rel = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400).end(); return; }
+  if (rel === '/api/event') { event(req, res); return; }
   if (dev && rel === '/__reload') {
     res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' }).end(String(version));
     return;

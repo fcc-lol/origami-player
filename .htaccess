@@ -2,7 +2,11 @@ AddType application/wasm .wasm
 AddType application/octet-stream .origami
 AddOutputFilterByType DEFLATE application/wasm application/javascript text/css text/html application/json
 
-# A short link, /<code>, is the page itself, which looks the code up.
 RewriteEngine On
 RewriteBase /
+
+# What is said in Discord goes through a service of its own (server/).
+RewriteRule ^api/event$ http://127.0.0.1:3123/api/event [P,L]
+
+# A short link, /<code>, is the page itself, which looks the code up.
 RewriteRule ^[0-9a-f]{10}$ index.html [L]

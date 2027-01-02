@@ -103,6 +103,12 @@ changed is saved to the same link. A prototype opened from its address is edited
 that from the start. Deleting one also stops its short link from working, for
 good; one that was made while signed out is no one's, and only leaves the list.
 
+Signing up, signing in and adding a prototype to the list are said in #origami-player in
+Discord, with the account's name, and the prototype's name and link. The page tells
+`/api/event`, which `.htaccess` passes to a small service in `server/` (PM2's
+`origami-player-events`, port 3123). It asks Firebase about the account's token before it
+posts, so the page cannot make things up. Locally, `npm run dev` prints what would be said.
+
 The Firebase project needs the Google provider turned on, and the site's domain among
 Authentication's authorized domains. `npm run emulators` runs both locally.
 

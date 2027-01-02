@@ -69,11 +69,23 @@ export function setUpAccount(page) {
 
   async function signIn(complain) {
     try {
-      return await (await connect()).signIn();
+      const signedIn = await (await connect()).signIn();
+      if (signedIn) report('signin');
+      return signedIn;
     } catch (err) {
       complain(account ? err.message : 'Could not load the sign in window. Check your connection and try again.');
       return false;
     }
+  }
+
+  /** Tells the site's server, which says it in Discord (server/events.mjs). Nothing waits for it. */
+  async function report(event, code) {
+    try {
+      const token = await (await connect()).token();
+      await fetch('/api/event', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event, token, code }), keepalive: true,
+      });
+    } catch (err) { console.warn(err); }
   }
 
   // ---- Firestore ----
@@ -175,6 +187,7 @@ export function setUpAccount(page) {
       if (code && user) {
         await save({ ...entry, code });
         noteLink(code, entry);
+        report('added', code); // the server leaves out one that was there already
       }
     } catch (err) {
       code = null;
